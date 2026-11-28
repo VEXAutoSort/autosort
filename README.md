@@ -1,5 +1,7 @@
 # AutoSort
 
+> **Start with [`STATUS.md`](STATUS.md)** — hardware, which branch holds what, what works, measured numbers, TODOs. Contributors: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+>
 > **Full-machine orchestrator (bucket → vibrating table → arm → cup → distributor):**
 > see [`orchestrator/README.md`](orchestrator/README.md) and [`CALIBRATION.md`](CALIBRATION.md).
 > `python -m orchestrator.run --sim` runs the whole cycle with no hardware.
