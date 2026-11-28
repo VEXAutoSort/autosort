@@ -1,5 +1,7 @@
 # AutoSort
 
+> **Start with [`STATUS.md`](STATUS.md)** — hardware, which branch holds what, what works, measured numbers, TODOs. Contributors: [`CONTRIBUTING.md`](CONTRIBUTING.md). This branch holds the picking stack; the feeder/distributor/orchestrator are on `main`.
+
 Autonomous sorter for small VEX hardware. An **SO-ARM101** picks one piece from a
 pile and drops it into an enclosure; a camera **classifies** it; a **rotating arm**
 turns to the matching bin and lets it fall in. Repeats until the pile is empty.
