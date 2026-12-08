@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from machine import read_key
+from autosort.hardware.bus import read_key
 
 
 def _key(data: bytes) -> str:

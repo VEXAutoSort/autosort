@@ -1,41 +1,34 @@
 [project]
 name = "autosort"
-version = "0.1.0"
-description = "Autonomous VEX-hardware sorter: SO-ARM101 pick -> camera classify -> rotating-arm bin routing."
-requires-python = ">=3.12"
+version = "0.2.0"
+description = "Sorts loose VEX hardware: bucket -> vibrating tray -> SO-101 -> camera -> rotating ramp."
+requires-python = ">=3.11"
 dependencies = [
-    "lerobot[feetech]",      # SO-ARM101 control + ACT policy inference
-    "huggingface_hub[cli]",  # pull the trained ACT pick policy
-    "opencv-python",         # camera capture + classical-CV perception/classification
+    "opencv-python",         # the overhead camera, segmentation, measurement
     "numpy",
     "pyyaml",                # config.yaml
-    "pyserial",              # rotating-arm (router) controller over serial
 ]
 
 [project.optional-dependencies]
-# the full-machine orchestrator (orchestrator/README.md); pins LeRobot to Henry's version
-orchestrator = [
-    "lerobot[feetech]==0.5.2",
-    "feetech-servo-sdk",     # scservo_sdk: machine bus (bucket / distributor / cup servos)
-    "python-kasa>=0.7",      # Kasa HS103 smart plug (shaker)
-    "onnxruntime-gpu",       # YOLOv8n-cls ONNX classifier
-    "pytest",
+# the real machine; everything above runs the simulator and the tests without these
+hardware = [
+    "lerobot[feetech]==0.5.2",   # SO-101 arm
+    "feetech-servo-sdk",         # the bucket / tray / ramp servo bus
 ]
+dev = ["pytest"]
 
 [project.scripts]
-autosort = "autosort.pipeline:main"   # `autosort` behaves like `python run.py`
-autosort-orchestrator = "orchestrator.run:main"
+autosort = "run:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["autosort", "autosort.classification", "orchestrator"]
+packages = ["autosort", "autosort.hardware", "autosort.vision"]
 
 [tool.setuptools.package-data]
-"autosort.classification" = ["*.yaml"]
-"orchestrator" = ["config.yaml"]
+"autosort.vision" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -22,7 +22,7 @@ import statistics
 
 import cv2
 
-from autosort.classification import BoxCamera, Catalog, measure, outline, segment
+from autosort.vision import Camera, Catalog, measure, outline, segment
 from autosort.config import Config
 
 GREEN, RED, WHITE = (0, 255, 0), (0, 0, 255), (255, 255, 255)
@@ -78,15 +78,15 @@ def main() -> None:
     args = ap.parse_args()
 
     cfg = Config.load()
-    cam_cfg = cfg.cameras["box"]
+    cam_cfg = cfg.camera
     if args.index is not None:
         cam_cfg.index = args.index
-    catalog = Catalog.load(cfg.classifier.catalog)
+    catalog = Catalog.load(cfg.catalog_path())
 
-    cam = BoxCamera(cam_cfg, cfg.classifier.roi, cfg.classifier.average_frames)
+    cam = Camera(cam_cfg)
     print("Clear the stage — the first frame becomes the reference.")
     cam.open()
-    print(f"{len(catalog.entries)} catalog entries, {cfg.classifier.px_per_mm:.2f} px/mm")
+    print(f"{len(catalog.entries)} catalog entries, {cfg.camera.px_per_mm:.2f} px/mm")
     seen: dict[str, int] = {}
     trials: list = []
     if args.test:
@@ -94,13 +94,13 @@ def main() -> None:
     if args.add:
         if args.add not in cfg.classifier.labels:
             raise SystemExit(f"'{args.add}' is not in classifier.labels — add it to config.yaml first")
-        print(f"press 'r' to add a '{args.add}' row to {cfg.classifier.catalog}")
+        print(f"press 'r' to add a '{args.add}' row to {cfg.catalog_path()}")
 
     try:
         while True:
-            frame = cam.grab()
-            mask = segment(frame, cam.background, cfg.classifier.diff_threshold)
-            shape = measure(mask, cfg.classifier.px_per_mm)
+            frame = cam.ramp_view()
+            mask = segment(frame, cam.ramp_background(), cfg.camera.diff_threshold)
+            shape = measure(mask, cfg.camera.px_per_mm)
 
             if shape is None:
                 cv2.putText(frame, "stage empty", (20, 40),
@@ -133,8 +133,8 @@ def main() -> None:
                 print(f"  trial {len(trials):2}: {verdict:<9} d={m.distance:.2f} margin={m.margin:.2f}")
             if key == ord("r") and shape is not None:
                 if args.add:
-                    print("added:", append_row(cfg.classifier.catalog, args.add, shape, seen))
-                    catalog = Catalog.load(cfg.classifier.catalog)
+                    print("added:", append_row(cfg.catalog_path(), args.add, shape, seen))
+                    catalog = Catalog.load(cfg.catalog_path())
                 else:
                     print(row_for(shape))
     finally:

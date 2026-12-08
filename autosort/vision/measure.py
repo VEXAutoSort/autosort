@@ -10,7 +10,7 @@ import logging
 import math
 from dataclasses import dataclass
 
-log = logging.getLogger("autosort.classification")
+log = logging.getLogger("autosort.vision")
 
 DIFF_THRESHOLD = 20      # grey levels a pixel must differ from the empty stage
 MIN_AREA_PX = 150        # smaller blobs are noise, not pieces

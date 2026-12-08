@@ -1,135 +1,147 @@
 # AutoSort
 
-> **Start with [`STATUS.md`](STATUS.md)** — hardware, which branch holds what, what works, measured numbers, TODOs. Contributors: [`CONTRIBUTING.md`](CONTRIBUTING.md).
->
-> **Full-machine orchestrator (bucket → vibrating table → arm → cup → distributor):**
-> see [`orchestrator/README.md`](orchestrator/README.md) and [`CALIBRATION.md`](CALIBRATION.md).
-> `python -m orchestrator.run --sim` runs the whole cycle with no hardware.
-> The notes below describe the earlier single-pipeline layout (`autosort/`, `run.py`);
-> its classifier and perception code are reused by the orchestrator. The Arduino
-> serial router (`autosort/router.py`) is retired — the distributor is now servo ID 8
-> on the machine bus (`machine/machine.py`).
+A machine that sorts loose VEX hardware back into bins.
 
-Autonomous sorter for small VEX hardware. An **SO-ARM101** picks one piece from a
-pile and drops it into an enclosure; a camera **classifies** it; a **rotating arm**
-turns to the matching bin and lets it fall in. Repeats until the pile is empty.
+Our lab fills with gears, screws, standoffs and spacers during build season. Every
+couple of weeks the team spent an afternoon putting them back where they belong.
+AutoSort does that job instead.
 
-**Team 11101B** — Henry, Vihaan, Aditya
+**Team 11101B** — Henry, Aditya, Vihaan, Prahlad
+
+## How it works
 
 ```
-pile ─▶ SO-ARM101 pick ─▶ enclosure ─▶ classify (Arducam) ─▶ rotating-arm router ─▶ bin
-             ▲                                                                        │
-             └──────────────────────── repeat until empty ◀───────────────────────────┘
+bucket tips a dose onto the tray
+  -> tray vibrates the pieces apart
+    -> SO-101 picks one piece and sets it on the ramp
+      -> overhead camera measures it and names it
+        -> ramp rotates to that bin and lowers, and the piece slides in
 ```
 
-## Quickstart
+The arm and the ramp run at the same time. As soon as the arm has set a piece
+down, the ramp starts classifying and dispensing it while the arm goes back to the
+tray for the next one. The only thing that has to wait is placing onto the ramp,
+since the ramp must be clear first.
+
+```
+arm    |--pick--||place|--pick--||place|--pick--|
+ramp             |---dispatch---||---dispatch---|
+```
+
+In simulation, with the timings in `config.yaml`, that overlap takes a piece from
+8.9 seconds to 6.8 seconds. Those are not measured on hardware yet.
+
+## Why stages instead of one model
+
+The first version was a single Action Chunking Transformer that did the whole job
+end to end. Teaching it to pick up one gear and put it in a box took 50
+teleoperated demonstrations. Twenty part types into twenty bins would have taken
+thousands, and when a run failed there was no way to tell which part of it had
+failed, because perception, grasping and placement all lived in the same weights.
+
+So the job was split into stages that can be built and tested on their own.
+Singulation and dropoff are ordinary code and mechanical design. Nothing is
+learned unless it has to be, and at the moment nothing has to be.
+
+The datasets and trained policies from the ACT version are kept at
+[huggingface.co/VEXAutoSort](https://huggingface.co/VEXAutoSort), with notes in
+[`archive/act/`](archive/act/README.md).
+
+## Classification
+
+There is no model and no training set. Every VEX fastener is #8-32 and every gear
+is 24 diametral pitch, so part sizes fall on a known lattice. The camera measures
+the piece in millimetres and matches it to the nearest entry in
+`autosort/vision/vex_parts.yaml`.
+
+```
+frame - photo of the empty machine -> mask -> mm measurement -> nearest entry
+```
+
+Segmentation is a difference against a reference photo of the empty machine rather
+than a threshold on the frame, because a steel screw is as bright as the white
+surface under it.
+
+A piece comes back `unknown` in two cases: nothing in the table is close to it, or
+two different labels fit equally well. Both go to the reject bin to be dropped
+again. Some pairs really are the same photograph, so the system refuses to guess.
+A 1/4" standoff standing on end and a low-profile hex nut are both a 6.35 mm
+hexagon with one hole, and both are in the table on purpose.
+
+Two pieces stuck together are caught here rather than at the grasp. A silhouette
+cannot reliably tell a touching pair from one odd part, so the arm picks it up,
+the ramp measures something that matches nothing, and it goes to reject.
+
+Teaching it a new part is one keypress:
 
 ```bash
-./scripts/install.sh          # Python 3.12 venv + all dependencies
-source .venv/bin/activate
-python run.py --dry-run       # runs the whole pipeline with NO hardware (simulated)
+python scripts/preview_classify.py --add gear     # put the part down, press r
+python scripts/preview_classify.py --test gear    # drop it 10 times, get an accuracy report
 ```
 
-Then wire up real hardware:
+## Running it
 
 ```bash
-./scripts/find_ports.sh       # get USB ports -> put them in config.yaml
-# edit config.yaml (ports, poses, bins, camera indices), set run.dry_run: false
-python run.py
+python run.py --sim           # the whole machine, no hardware, real timing
+python run.py --sim --fast    # the same without the waits, for a quick check
+python run.py                 # the real machine
+python run.py -n 20           # stop after 20 pieces
 ```
 
-That's it — **edit one file (`config.yaml`), run one file (`run.py`)**.
-
-## Configure — everything lives in `config.yaml`
-
-| Section | What you set |
-|---|---|
-| `run` | `continuous` vs `step` mode, `dry_run`, when to give up |
-| `arm` | USB port, ACT policy id, and the scripted `home` / `inspect` / `box_drop` poses |
-| `cameras` | indices for `top`, `wrist`, and the `box` Arducam |
-| `perception` | pile / gripper regions and the empty-pile threshold |
-| `classifier` | catalog path, class `labels`, `px_per_mm`, the two reject thresholds |
-| `router` | controller port and each label's `bins` angle |
-
-## How "pick exactly one" works
-
-1. The **ACT policy** grasps a piece and lifts to the `inspect` pose.
-2. **Gripper position** says whether it grabbed anything at all (empty grasp → retry).
-3. The **wrist camera** counts pieces in the gripper: `2+` → drop back and retry, `1` → continue.
-4. The **top camera** counts pieces left on the tray; several `0` reads in a row → done.
-
-## How classification works
-
-No model, no weights, no training set. Every VEX fastener is #8-32 and every gear is
-24 diametral pitch, so part dimensions land on a known lattice — identifying a piece
-is **measuring it and snapping to the nearest entry** in `vex_parts.yaml`.
-
-```
-frame − empty-stage reference → mask → mm measurement → nearest catalog entry
-```
-
-Segmentation is a difference against a reference shot of the empty stage, not a
-threshold on the frame. A steel screw is as bright as white paper but still differs
-from bare paper.
-
-Two ways a piece comes back `unknown`, and they mean different things:
-
-| | meaning | what to do |
-|---|---|---|
-| `distance > max_distance` | nothing in the catalog is that shape | odd part, or an odd resting pose |
-| `margin < min_confidence` | two *different* labels fit equally well | re-present the piece and re-image |
-
-Both go to the reject bin. A slow bin beats a wrong bin. Some pairs are genuinely
-the same picture — a 1/4" standoff standing on end is indistinguishable from a
-low-profile hex nut — so both are in the catalog on purpose, which collapses the
-margin and sends them to reject instead of guessing.
-
-### Set it up
+Every parameter is in `config.yaml`. Values marked `MEASURE` are placeholders
+until they are read off the machine; see [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
 
 ```bash
-python scripts/calibrate_scale.py       # px/mm -> paste into config.yaml
-python scripts/preview_classify.py      # live view: measurement, match, distance, margin
+python scripts/list_cameras.py        # camera index and the sizes it really gives
+python scripts/calibrate_scale.py     # measure px/mm, writes it into config.yaml
+python scripts/preview_classify.py    # live view: measurement, match, distance, margin
+python -m autosort.hardware.bus       # which servos are answering on the bus
+python -m pytest tests                # 26 tests, no hardware needed
 ```
 
-`px_per_mm` is the one number everything depends on, so redo it if the camera moves.
-`preview_classify.py` prints a ready-to-paste catalog row when you press `r` — use it
-to replace the published dimensions with your own measurements, and to add the parts
-the catalog is missing (black plastic spacer ODs are noted in `vex_parts.yaml`).
-
-Catalog rows need only `label` and `name`; every dimension field is optional and a
-missing one is not compared. Start with `length_mm`/`width_mm` and add `extent`,
-`circularity`, `solidity`, or `holes` only where two parts actually collide.
-
-## Plug in your trained models
-
-- **ACT pick policy** — set `arm.policy` to your Hub id (e.g. `VEXAutoSort/act_pick_v1`).
-- **Router firmware** — the Arduino answers `G<angle>\n` with `OK\n` (see `autosort/router.py`).
+`px_per_mm` is the one measured constant everything depends on. Re-run
+`calibrate_scale.py` whenever the camera moves or the lens is refocused, because
+focusing an M12 lens changes the magnification as well as the sharpness.
 
 ## Layout
 
 ```
-config.yaml            # the one config
-run.py                 # the one entry point
+run.py                  the only entry point
+config.yaml             every parameter for the machine
 autosort/
-  config.py            # load + validate config.yaml
-  arm.py               # SO-ARM101: ACT pick + scripted place + gripper feedback
-  perception.py        # blob-count checks: single-grasp + empty-pile
-  classification/      # Arducam piece classification (measure -> match, no model)
-    camera.py          #   box cam + empty-stage reference
-    vision.py          #   mask -> millimetre Shape
-    catalog.py         #   VEX part table + nearest-entry match
-    classifier.py      #   ties it together, applies the reject gates
-    vex_parts.yaml     #   the part table
-  router.py            # rotating-arm bin routing (serial)
-  pipeline.py          # the loop that ties it together  (also `python -m autosort.pipeline`)
-scripts/               # install.sh, find_ports.sh
-models/                # trained weights (gitignored)
+  config.py             load config.yaml, reject bad combinations before a run
+  cycle.py              the run loop and the arm/ramp overlap
+  hardware/
+    bus.py              the servo bus the bucket, tray and ramp share
+    mechanisms.py       bucket, tray, ramp
+    arm.py              SO-101: inverse kinematics, pick, place
+    sim.py              a simulated machine, so the cycle runs with nothing plugged in
+  vision/
+    camera.py           the overhead camera and its reference photo
+    locate.py           find a piece on the tray and work out how to grab it
+    measure.py          mask to a millimetre measurement
+    catalog.py          the part table and nearest-entry matching
+    classify.py         name the piece on the ramp, or reject it
+    vex_parts.yaml      the part table
+archive/act/            notes on the ACT version this replaced
+scripts/                calibration and preview tools
+tests/                  the cycle, the config checks, and the measurements
 ```
 
-## Status
+## Where it is
 
-The **structure, control loop, config, and dry-run are complete and runnable.**
-**Classification is implemented** — it needs `px_per_mm` calibrated and the catalog
-checked against real parts, but no training. Two integration points remain stubs
-until the hardware exists: the ACT policy preprocessing (`arm.pick`) and the router
-firmware protocol (`router.py`).
+Classification works on real parts. Two are taught so far, a metal gear and a
+high-strength shaft collar, and both were correct on every drop in testing. About
+thirty more rows are seeded from published VEX dimensions and have not been checked
+against real parts yet.
+
+The full machine runs end to end in simulation with tests. It has not run end to
+end on hardware, the distributor and ramp CAD are still being revised, and the
+servo positions in `config.yaml` are placeholders. There is no measured throughput
+or reliability figure yet; the target is 100 pieces per run at 90% or better, and
+the real number goes here once the machine has done it.
+
+`STATUS.md` has the dated measurements and what is still a placeholder.
+`CONTRIBUTING.md` is for anyone working on it.
+
+Parts of this code were written with Claude Code.

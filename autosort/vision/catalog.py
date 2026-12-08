@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .vision import Shape
+from .measure import Shape
 
 DEFAULT_PATH = Path(__file__).with_name("vex_parts.yaml")
 

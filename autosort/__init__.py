@@ -1,3 +1,3 @@
-"""AutoSort — autonomous VEX-hardware sorter (SO-ARM101 + camera + rotating-arm router)."""
+"""AutoSort — a robot that sorts loose VEX hardware back into bins."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

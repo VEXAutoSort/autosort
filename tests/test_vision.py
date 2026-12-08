@@ -1,0 +1,137 @@
+"""Measurement and matching, on drawn shapes with known dimensions."""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+import pytest
+
+from autosort.config import Config
+from autosort.vision import Catalog, count_pieces, find_grasp, measure, segment
+
+PX_PER_MM = 8.0
+THRESHOLD = 60
+
+
+def blank():
+    return np.full((420, 640, 3), 240, np.uint8)
+
+
+def mm(v: float) -> int:
+    return int(round(v * PX_PER_MM))
+
+
+def test_empty_stage_measures_nothing():
+    bg = blank()
+    assert measure(segment(bg.copy(), bg, THRESHOLD), PX_PER_MM) is None
+
+
+def test_a_drawn_bar_measures_its_real_size():
+    bg = blank()
+    frame = bg.copy()
+    cv2.rectangle(frame, (200, 180), (200 + mm(25.4), 180 + mm(6.35)), (40, 40, 40), -1)
+
+    shape = measure(segment(frame, bg, THRESHOLD), PX_PER_MM)
+    assert shape.length_mm == pytest.approx(25.4, abs=0.5)
+    assert shape.width_mm == pytest.approx(6.35, abs=0.5)
+    assert shape.extent == pytest.approx(1.0, abs=0.05)
+
+
+def test_a_disc_reads_as_round_and_a_toothed_disc_does_not():
+    bg = blank()
+
+    disc = bg.copy()
+    cv2.circle(disc, (320, 210), mm(10), (40, 40, 40), -1)
+    smooth = measure(segment(disc, bg, THRESHOLD), PX_PER_MM)
+
+    gear = bg.copy()
+    cv2.circle(gear, (320, 210), mm(9), (40, 40, 40), -1)
+    for a in np.linspace(0, 2 * math.pi, 24, endpoint=False):
+        cv2.circle(gear, (320 + int(mm(9.6) * math.cos(a)), 210 + int(mm(9.6) * math.sin(a))),
+                   mm(0.9), (40, 40, 40), -1)
+    toothed = measure(segment(gear, bg, THRESHOLD), PX_PER_MM)
+
+    assert smooth.circularity > toothed.circularity
+    assert smooth.solidity > toothed.solidity
+
+
+def test_a_piece_touching_the_frame_edge_is_refused():
+    bg = blank()
+    frame = bg.copy()
+    cv2.rectangle(frame, (600, 180), (639, 180 + mm(6)), (40, 40, 40), -1)
+    assert measure(segment(frame, bg, THRESHOLD), PX_PER_MM) is None
+
+
+def test_counting_pieces_on_the_tray():
+    bg = blank()
+    frame = bg.copy()
+    for x in (120, 280, 440):
+        cv2.circle(frame, (x, 210), mm(5), (40, 40, 40), -1)
+    assert count_pieces(frame, bg, THRESHOLD) == 3
+
+
+def test_grasp_closes_across_the_narrow_dimension():
+    """The bar is the larger piece, so it is the one chosen, and the jaws close
+    across its 6 mm width rather than along its 30 mm length."""
+    bg = blank()
+    frame = bg.copy()
+    cv2.rectangle(frame, (150, 190), (150 + mm(30), 190 + mm(6)), (40, 40, 40), -1)
+    cv2.circle(frame, (520, 330), mm(3), (40, 40, 40), -1)   # a smaller neighbour, far away
+
+    grasp = find_grasp(frame, bg, THRESHOLD, PX_PER_MM)
+    assert grasp is not None
+    assert grasp.width_mm == pytest.approx(6.0, abs=1.0)
+
+
+def test_crowded_tray_offers_no_grasp():
+    """Separate pieces, but packed closer than the gripper jaws need."""
+    bg = blank()
+    frame = bg.copy()
+    for x in (280, 316, 352):            # 36 px apart, 32 px wide -> 4 px gaps
+        cv2.circle(frame, (x, 210), mm(2), (40, 40, 40), -1)
+    assert find_grasp(frame, bg, THRESHOLD, PX_PER_MM) is None
+
+
+def test_a_merged_pair_is_caught_by_the_classifier_not_the_grasp():
+    """Two touching pieces read as one blob, and a silhouette cannot reliably tell
+    that from a single odd-shaped part. So the grasp goes ahead, and the catch is
+    downstream: the ramp measures something no catalog entry matches, and it goes
+    to the reject bin to be dropped again."""
+    bg = blank()
+    frame = bg.copy()
+    cv2.circle(frame, (300, 210), mm(6), (40, 40, 40), -1)
+    cv2.circle(frame, (300 + mm(9), 210), mm(6), (40, 40, 40), -1)
+
+    assert find_grasp(frame, bg, THRESHOLD, PX_PER_MM) is not None
+
+    merged = measure(segment(frame, bg, THRESHOLD), PX_PER_MM)
+    catalog = Catalog.load(Config.load().catalog_path())
+    match = catalog.match(merged)
+    assert match.distance > Config.load().classifier.max_distance
+
+
+def test_a_blob_too_wide_for_the_jaws_is_refused():
+    bg = blank()
+    frame = bg.copy()
+    cv2.circle(frame, (320, 210), mm(22), (40, 40, 40), -1)
+    assert find_grasp(frame, bg, THRESHOLD, PX_PER_MM) is None
+
+
+def test_the_shipped_catalog_loads_and_matches_itself():
+    catalog = Catalog.load(Config.load().catalog_path())
+    assert catalog.entries
+
+    for entry in catalog.entries[:12]:
+        shape = _shape_from(entry)
+        match = catalog.match(shape)
+        assert match.entry.label == entry.label, f"{entry.name} matched {match.entry.name}"
+
+
+def _shape_from(entry):
+    from autosort.vision.measure import Shape
+
+    defaults = dict(length_mm=0.0, width_mm=0.0, area_mm2=0.0, extent=0.8,
+                    circularity=0.8, solidity=0.95, holes=0)
+    defaults.update(entry.values)
+    return Shape(**defaults)

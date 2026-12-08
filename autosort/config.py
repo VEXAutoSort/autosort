@@ -1,122 +1,146 @@
-"""Load and validate config.yaml into typed objects.
-
-One file (config.yaml) drives the whole system. This turns it into dataclasses
-and checks the couple of things that would otherwise fail deep in a run.
-"""
+"""Load config.yaml into typed objects and check the things that would otherwise
+fail halfway through a run."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
-
-
-@dataclass
-class CameraCfg:
-    index: int
-    width: int = 640
-    height: int = 480
-    fps: int = 30
+DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 @dataclass
 class RunCfg:
-    mode: str = "continuous"          # continuous | step
-    dry_run: bool = True
-    max_consecutive_fails: int = 8
+    target_pieces: int = 100
+    max_pick_failures: int = 6
+    overlap: bool = True
+
+
+@dataclass
+class BucketCfg:
+    servo_id: int
+    closed_deg: float
+    open_deg: float
+    dose_pieces: int
+    open_s: float
+    empty_doses: int
+
+
+@dataclass
+class TrayCfg:
+    servo_id: int
+    vibrate_s: float
+    nudge_s: float
+    settle_s: float
 
 
 @dataclass
 class ArmCfg:
     port: str
     id: str
-    device: str
-    policy: str
     pick_timeout_s: float
     gripper_empty_pos: float
     poses: dict[str, dict[str, float]]
-    ik: dict[str, Any] = field(default_factory=dict)  # link geometry for geometric-grasp execution
+    ik: dict[str, float]
+    timing: dict[str, float]
 
 
 @dataclass
-class PerceptionCfg:
-    pile_roi: list[float]
-    gripper_roi: list[float]
-    min_piece_area: int
-    empty_frames: int
+class CameraCfg:
+    index: int
+    width: int
+    height: int
+    fps: int
+    px_per_mm: float
+    average_frames: int
+    diff_threshold: int
+    tray_roi: list[float]
+    ramp_roi: list[float]
+    homography: list[list[float]]
 
 
 @dataclass
 class ClassifierCfg:
-    catalog: str                       # VEX part table (mm); see autosort/classification/vex_parts.yaml
+    catalog: str
     labels: list[str]
-    px_per_mm: float                   # measure it: scripts/calibrate_scale.py
-    max_distance: float                # nearest-entry distance above this -> 'unknown'
-    min_confidence: float              # margin over the runner-up label below this -> 'unknown'
+    max_distance: float
+    min_confidence: float
     settle_s: float
-    roi: list[float] | None = None     # [x0,y0,x1,y1] fraction of the frame holding the stage
-    average_frames: int = 1            # average this many frames to cut sensor noise
-    diff_threshold: int = 20           # grey levels a pixel must differ from the empty stage
 
 
 @dataclass
-class RouterCfg:
-    port: str
-    baud: int
-    drop_dwell_s: float
+class RampCfg:
+    rotate_servo_id: int
+    lower_servo_id: int
+    level_deg: float
+    lowered_deg: float
+    deg_per_s: float
+    lower_s: float
+    raise_s: float
+    dwell_s: float
     bins: dict[str, float]
-
-
-@dataclass
-class GraspCfg:
-    mode: str                          # "geometric" | "act"
-    min_piece_area: int                # px^2 — ignore blobs smaller than this
-    homography: list[list[float]]      # 3x3 TOP-cam pixel -> table(mm); calibrate via scripts/calibrate_homography.py
 
 
 @dataclass
 class Config:
     run: RunCfg
+    bucket: BucketCfg
+    tray: TrayCfg
     arm: ArmCfg
-    cameras: dict[str, CameraCfg]
-    perception: PerceptionCfg
+    camera: CameraCfg
     classifier: ClassifierCfg
-    router: RouterCfg
-    grasp: GraspCfg
+    ramp: RampCfg
+    path: Path = field(default=DEFAULT_PATH)
 
     @staticmethod
     def load(path: str | Path | None = None) -> "Config":
         import yaml
 
-        p = Path(path) if path else DEFAULT_CONFIG_PATH
+        p = Path(path) if path else DEFAULT_PATH
         if not p.exists():
-            raise FileNotFoundError(f"Config not found: {p}")
+            raise FileNotFoundError(f"config not found: {p}")
         raw: dict[str, Any] = yaml.safe_load(p.read_text())
 
         cfg = Config(
             run=RunCfg(**raw.get("run", {})),
+            bucket=BucketCfg(**raw["bucket"]),
+            tray=TrayCfg(**raw["tray"]),
             arm=ArmCfg(**raw["arm"]),
-            cameras={name: CameraCfg(**c) for name, c in raw["cameras"].items()},
-            perception=PerceptionCfg(**raw["perception"]),
+            camera=CameraCfg(**raw["camera"]),
             classifier=ClassifierCfg(**raw["classifier"]),
-            router=RouterCfg(**raw["router"]),
-            grasp=GraspCfg(**raw["grasp"]),
+            ramp=RampCfg(**raw["ramp"]),
+            path=p,
         )
         cfg.validate()
         return cfg
 
     def validate(self) -> None:
-        if self.run.mode not in ("continuous", "step"):
-            raise ValueError("run.mode must be 'continuous' or 'step'")
-        if self.grasp.mode not in ("geometric", "act"):
-            raise ValueError("grasp.mode must be 'geometric' or 'act'")
-        if self.classifier.px_per_mm <= 0:
-            raise ValueError("classifier.px_per_mm must be > 0 — run scripts/calibrate_scale.py")
-        # every class label must have a bin, or a piece could be unroutable mid-run
-        missing = [lbl for lbl in self.classifier.labels if lbl not in self.router.bins]
+        if self.camera.px_per_mm <= 0:
+            raise ValueError("camera.px_per_mm must be > 0 — run scripts/calibrate_scale.py")
+
+        # every label the classifier can produce needs somewhere to go, or a piece
+        # becomes unroutable in the middle of a run
+        missing = [l for l in self.classifier.labels if l not in self.ramp.bins]
         if missing:
-            raise ValueError(f"These labels have no router.bins angle: {missing}")
-        for name in ("top", "wrist", "box"):
-            if name not in self.cameras:
-                raise ValueError(f"cameras.{name} is required")
+            raise ValueError(f"these labels have no ramp.bins angle: {missing}")
+        if "unknown" not in self.ramp.bins:
+            raise ValueError("ramp.bins needs an 'unknown' angle — it is the reject bin")
+
+        for name in ("home", "tray_hover", "ramp_place"):
+            if name not in self.arm.poses:
+                raise ValueError(f"arm.poses.{name} is required")
+
+        ids = [self.bucket.servo_id, self.tray.servo_id,
+               self.ramp.rotate_servo_id, self.ramp.lower_servo_id]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"two mechanisms share a servo id: {ids}")
+
+        for name, roi in (("tray_roi", self.camera.tray_roi), ("ramp_roi", self.camera.ramp_roi)):
+            x0, y0, x1, y1 = roi
+            if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+                raise ValueError(f"camera.{name} must be [x0,y0,x1,y1] fractions with x0<x1, y0<y1")
+
+    def catalog_path(self) -> Path:
+        """classifier.catalog, resolved against the repo root rather than the cwd."""
+        p = Path(self.classifier.catalog)
+        return p if p.is_absolute() else self.path.parent / p

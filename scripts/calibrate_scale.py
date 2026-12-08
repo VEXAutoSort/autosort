@@ -17,16 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # import autoso
 import argparse
 import re
 
-from autosort.classification import BoxCamera, measure, segment
-from autosort.config import DEFAULT_CONFIG_PATH, Config
+from autosort.vision import Camera, measure, segment
+from autosort.config import DEFAULT_PATH, Config
 
 
 def save_px_per_mm(value: float) -> None:
-    text = DEFAULT_CONFIG_PATH.read_text()
+    text = DEFAULT_PATH.read_text()
     new, n = re.subn(r"(\n\s*px_per_mm:\s*)[0-9.]+", lambda m: f"{m.group(1)}{value:.2f}", text, count=1)
     if not n:
         raise SystemExit("could not find px_per_mm in config.yaml — set it by hand")
-    DEFAULT_CONFIG_PATH.write_text(new)
+    DEFAULT_PATH.write_text(new)
 
 
 def main() -> None:
@@ -37,17 +37,17 @@ def main() -> None:
     args = ap.parse_args()
 
     cfg = Config.load()
-    cam_cfg = cfg.cameras["box"]
+    cam_cfg = cfg.camera
     if args.index is not None:
         cam_cfg.index = args.index
 
-    cam = BoxCamera(cam_cfg, cfg.classifier.roi, cfg.classifier.average_frames)
+    cam = Camera(cam_cfg)
     try:
         input("Clear the stage, then press Enter... ")
         cam.open()
         input(f"Place the {args.length:.1f} mm part on the stage, then press Enter... ")
 
-        shape = measure(segment(cam.grab(), cam.background, cfg.classifier.diff_threshold), px_per_mm=1.0)
+        shape = measure(segment(cam.ramp_view(), cam.ramp_background(), cfg.camera.diff_threshold), px_per_mm=1.0)
         if shape is None:
             raise SystemExit("nothing found on the stage — check lighting and camera index")
 

@@ -1,84 +1,94 @@
-# ============================================================
-#  AutoSort — the ONE config file.
-#  Edit the values below, then run:   python run.py
-#  (leave dry_run: true to test the whole loop with no hardware)
-# ============================================================
+# AutoSort — every parameter for the machine lives here.
+#
+#   python run.py --sim     run the whole machine with no hardware
+#   python run.py           run it for real
+#
+# Values marked MEASURE are placeholders until the real ones are read off the
+# machine. Everything else is a real published dimension or a deliberate choice.
 
-# --- Run behaviour -------------------------------------------
 run:
-  mode: continuous          # continuous | step   (step = wait for Enter between pieces)
-  dry_run: true             # true = simulate everything (no arm/cameras/models needed)
-  max_consecutive_fails: 8  # give up after this many failed picks in a row
+  target_pieces: 100           # stop after this many sorted, or when the bucket runs dry
+  max_pick_failures: 6         # give up after this many failed picks in a row
+  overlap: true                # arm picks the next piece while the ramp dispenses this one
 
-# --- Grasp strategy (the switch) -----------------------------
-grasp:
-  mode: geometric           # geometric (segment + PCA, no training) | act (trained policy)
-  min_piece_area: 300       # px^2 — smallest blob treated as a graspable piece
-  # 3x3 homography: TOP-cam pixels -> table millimetres. Calibrate with scripts/calibrate_homography.py.
-  # identity (below) outputs raw pixels — NOT metric — until you calibrate it.
+# --- Bucket: one motor. Tips to drop a dose of pieces onto the tray. ----------
+bucket:
+  servo_id: 7
+  closed_deg: 0
+  open_deg: 42                 # MEASURE — how far it tips to release about a dose
+  dose_pieces: 15              # roughly how many pieces one tip releases
+  open_s: 0.8                  # how long it stays open
+  empty_doses: 3               # this many doses with nothing on the tray = bucket empty
+
+# --- Tray: one motor. Vibrates to spread the dose into separate pieces. -------
+tray:
+  servo_id: 10
+  vibrate_s: 2.0               # shake time after a dose
+  nudge_s: 0.7                 # shorter shake when a pick fails, to reshuffle
+  settle_s: 0.6                # wait for pieces to stop moving before imaging
+
+# --- Arm: SO-101. Picks one piece off the tray and sets it on the ramp. -------
+# The grasp is computed from the overhead camera (segment, PCA for the long axis,
+# homography to tray millimetres), not from a trained policy. The ACT version is
+# archived under archive/act/.
+arm:
+  port: /dev/ttyACM0           # MEASURE — scripts/find_ports.sh
+  id: autosort_follower
+  pick_timeout_s: 20
+  gripper_empty_pos: 5.0       # gripper % below which it closed on nothing
+  poses:                       # degrees, read off the arm during teleop — MEASURE
+    home:       {shoulder_pan: 0,  shoulder_lift: -100, elbow_flex: 100, wrist_flex: 40, wrist_roll: 0, gripper: 50}
+    tray_hover: {shoulder_pan: 0,  shoulder_lift: -55,  elbow_flex: 70,  wrist_flex: 10, wrist_roll: 0, gripper: 60}
+    ramp_place: {shoulder_pan: 78, shoulder_lift: -42,  elbow_flex: 58,  wrist_flex: 22, wrist_roll: 0, gripper: 60}
+  ik:                          # link geometry in mm — MEASURE on your arm
+    link_1: 116.0              # shoulder pivot to elbow
+    link_2: 135.0              # elbow to wrist pivot
+    tool_len: 105.0            # wrist pivot to gripper tip
+    base_height: 120.0         # shoulder pivot above the tray
+    surface_z: 12.0            # gripper-tip height at the grasp
+    approach_clearance: 60.0   # descend to the grasp from this height
+  timing:                      # used by --sim, and as the watchdog budget for real runs
+    pick_s: 4.5
+    place_s: 1.5
+
+# --- Overhead camera: sees the tray and the ramp. -----------------------------
+camera:
+  index: 0
+  width: 960
+  height: 600
+  fps: 30
+  px_per_mm: 3.17              # MEASURE — scripts/calibrate_scale.py writes this
+  average_frames: 5            # average N frames to cut sensor noise
+  diff_threshold: 60           # grey levels a pixel must differ from the empty stage
+  tray_roi: [0.05, 0.05, 0.95, 0.60]   # fraction of frame holding the tray
+  ramp_roi: [0.30, 0.62, 0.70, 0.98]   # fraction of frame holding the ramp stage
+  # 3x3 homography, ramp/tray pixels -> tray millimetres.
+  # Identity means raw pixels. Calibrate with scripts/calibrate_homography.py.
   homography: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 
-# --- SO-ARM101 follower + ACT pick policy --------------------
-arm:
-  port: /dev/tty.usbmodemCHANGE_ME_ARM     # find with scripts/find_ports.sh
-  id: autosort_follower                     # names the calibration file — keep it stable
-  device: mps                               # mps (Apple Silicon) | cuda | cpu
-  policy: VEXAutoSort/act_pick_v1           # HF hub id or local path of the trained ACT pick policy
-  pick_timeout_s: 20                        # max seconds for one ACT pick attempt
-  gripper_empty_pos: 5.0                    # gripper % below which it closed on nothing
-  poses:                                    # scripted joint targets in degrees (read them off during teleop)
-    home:     {shoulder_pan: 0,  shoulder_lift: -100, elbow_flex: 100, wrist_flex: 40, wrist_roll: 0, gripper: 50}
-    inspect:  {shoulder_pan: 0,  shoulder_lift: -60,  elbow_flex: 60,  wrist_flex: 0,  wrist_roll: 0, gripper: 30}
-    box_drop: {shoulder_pan: 90, shoulder_lift: -40,  elbow_flex: 50,  wrist_flex: 20, wrist_roll: 0, gripper: 30}
-  ik:                          # geometry for GEOMETRIC-grasp execution — MEASURE these on your arm (mm)
-    link_1: 116.0              # shoulder pivot -> elbow
-    link_2: 135.0             # elbow -> wrist pivot
-    tool_len: 105.0          # wrist pivot -> gripper tip
-    base_height: 120.0       # shoulder pivot height above the table
-    surface_z: 12.0          # gripper-tip height at grasp (above table)
-    approach_clearance: 60.0 # descend to the grasp from this height above surface_z
-    # map geometric angle (deg) -> your arm's command:  cmd = sign*angle + offset  (calibrate per joint)
-    calib: {shoulder_pan: [0,1], shoulder_lift: [0,1], elbow_flex: [0,1], wrist_flex: [0,1], wrist_roll: [0,1]}
-
-# --- Cameras -------------------------------------------------
-# 'top' + 'wrist' feed the ACT policy AND our checks (registered on the arm).
-# 'box' is the Arducam inside the classification enclosure (opened separately).
-cameras:
-  top:   {index: 1, width: 960, height: 600, fps: 30}
-  wrist: {index: 2, width: 640, height: 480, fps: 30}
-  box:   {index: 0, width: 960, height: 600, fps: 30}      # Arducam B0495, only mode it streams
-
-# --- Perception (classical CV — no training needed) ----------
-perception:
-  pile_roi: [0.1, 0.1, 0.9, 0.9]     # [x0,y0,x1,y1] fraction of the TOP frame covering the pile
-  gripper_roi: [0.3, 0.3, 0.7, 0.9]  # region of the WRIST frame where a held piece shows up
-  min_piece_area: 300                # px^2 — ignore specks smaller than this
-  empty_frames: 3                    # this many consecutive "0 pieces" reads = pile empty
-
-# --- Classifier (Arducam in the box) -------------------------
-# Measures the piece in millimetres and snaps it to the nearest VEX part.
-# No training, no weights — add a part by adding a row to the catalog.
+# --- Classifier: measure the piece on the ramp, match the VEX part table. -----
 classifier:
-  catalog: autosort/classification/vex_parts.yaml
+  catalog: autosort/vision/vex_parts.yaml
   labels: [gear, standoff, screw, nut, spacer, collar, unknown]
-  px_per_mm: 3.17                    # MEASURE THIS -> scripts/calibrate_scale.py
-  max_distance: 1.5                  # nothing in the catalog this close -> 'unknown'
-  min_confidence: 0.35               # two labels fit about equally well -> 'unknown'
-  settle_s: 0.5                      # wait after the drop before imaging
-  roi: [0.0, 0.0, 1.0, 1.0]          # [x0,y0,x1,y1] fraction of frame holding the stage
-  average_frames: 5                  # average N frames; cuts noise by about sqrt(N)
-  diff_threshold: 60                 # grey levels a pixel must differ from the empty stage
+  max_distance: 1.5            # nothing in the catalog this close -> unknown
+  min_confidence: 0.35         # two labels fit about equally well -> unknown
+  settle_s: 0.4                # wait after the arm lets go before imaging
 
-# --- Router — the rotating arm that drops into the bins ------
-router:
-  port: /dev/tty.usbmodemCHANGE_ME_ROUTER   # Arduino / servo controller serial port
-  baud: 115200
-  drop_dwell_s: 1.0                  # hold at the bin while the piece falls
-  bins:                              # label -> rotation angle (deg). 'unknown' = reject bin.
+# --- Ramp: rotates to the bin, then lowers to let the piece slide in. ---------
+ramp:
+  rotate_servo_id: 8
+  lower_servo_id: 9
+  level_deg: 0                 # ramp flat, holding the piece
+  lowered_deg: 35              # MEASURE — tilted far enough for the piece to slide
+  deg_per_s: 120.0             # rotation speed, for timing the move
+  lower_s: 0.6
+  raise_s: 0.6
+  dwell_s: 0.4                 # hold lowered while the piece slides off
+  bins:                        # label -> rotation angle in degrees — MEASURE
     gear: 0
-    standoff: 60
-    screw: 120
-    nut: 180
-    spacer: 240
-    collar: 300
-    unknown: 330          # SET THESE to your mechanism's real positions
+    standoff: 51
+    screw: 103
+    nut: 154
+    spacer: 206
+    collar: 257
+    unknown: 309               # the reject bin
