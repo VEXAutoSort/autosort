@@ -109,3 +109,10 @@ def test_the_arm_and_the_mechanism_bus_are_different_ports():
     cfg.bus.port = cfg.arm.port
     with pytest.raises(ValueError, match="own adapter"):
         cfg.validate()
+
+
+def test_the_shake_is_tunable_from_config():
+    """Amplitude and rate are what you adjust when the tray throws pieces off."""
+    cfg = Config.load()
+    assert cfg.tray.shake_deg > 0
+    assert cfg.tray.shake_hz > 0

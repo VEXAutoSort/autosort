@@ -32,6 +32,8 @@ tray:
   vibrate_s: 2.0               # shake time after a dose
   nudge_s: 0.7                 # shorter shake when a pick fails, to reshuffle
   settle_s: 0.6                # wait for pieces to stop moving before imaging
+  shake_deg: 6.0               # amplitude: how far the servo swings each way
+  shake_hz: 12.0               # how fast it reverses
 
 # --- Arm: SO-101. Picks one piece off the tray and sets it on the ramp. -------
 # The grasp is computed from the overhead camera (segment, PCA for the long axis,

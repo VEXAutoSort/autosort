@@ -36,9 +36,6 @@ class Tray:
     makes it a shaker instead of a motor with an eccentric weight.
     """
 
-    SHAKE_DEG = 6.0
-    SHAKE_HZ = 12.0
-
     def __init__(self, cfg: TrayCfg, bus: Bus):
         self.cfg = cfg
         self.bus = bus
@@ -49,11 +46,11 @@ class Tray:
     def vibrate(self, seconds: float | None = None) -> None:
         seconds = self.cfg.vibrate_s if seconds is None else seconds
         log.info("tray: vibrating %.1fs", seconds)
-        half_period = 1.0 / (2 * self.SHAKE_HZ)
+        half_period = 1.0 / (2 * self.cfg.shake_hz)
         end = time.monotonic() + seconds
         sign = 1
         while time.monotonic() < end:
-            self.bus.move(self.cfg.servo_id, sign * self.SHAKE_DEG, speed=0)
+            self.bus.move(self.cfg.servo_id, sign * self.cfg.shake_deg, speed=0)
             time.sleep(half_period)
             sign = -sign
         self.bus.move(self.cfg.servo_id, 0.0)

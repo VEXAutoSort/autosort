@@ -129,6 +129,7 @@ python -m autosort.hardware.bus jog 9     # ramp lower
 
 | | value |
 |---|---|
+| `tray.shake_deg` / `shake_hz` — raise until pieces separate, lower if they walk off | |
 | `bucket.closed_deg` — holds the pieces back | |
 | `bucket.open_deg` — a dose falls out and then stops | |
 | `ramp.level_deg` — flat enough to hold a piece still | |

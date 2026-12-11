@@ -37,6 +37,8 @@ class TrayCfg:
     vibrate_s: float
     nudge_s: float
     settle_s: float
+    shake_deg: float = 6.0
+    shake_hz: float = 12.0
 
 
 @dataclass
