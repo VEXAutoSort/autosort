@@ -15,4 +15,4 @@ echo
 echo "Done. Next:"
 echo "  source .venv/bin/activate"
 echo "  ./scripts/find_ports.sh      # get your USB ports, put them in config.yaml"
-echo "  python run.py --dry-run      # test the whole loop with no hardware"
+echo "  python run.py --sim          # test the whole loop with no hardware"

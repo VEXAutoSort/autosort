@@ -1,8 +1,8 @@
 # Calibration
 
-Everything in `config.yaml` marked `MEASURE` is a placeholder. This is how to
-replace each one with a real number. Nothing here needs the arm; it is all the
-servo bus and the camera.
+The build-specific values in `config.yaml` belong to one build. This is how to
+read each one off the machine. Nothing here needs the arm; it is all the servo bus
+and the camera.
 
 Close anything else that has the bus open first — only one program can hold it.
 
@@ -100,6 +100,16 @@ Do this after the camera is in its final position and the lens is focused and
 locked. Focusing an M12 lens moves it relative to the sensor, which changes the
 magnification as well as the sharpness, so refocusing silently invalidates the
 scale.
+
+**`camera.homography`** maps tray pixels to millimetres in the arm's own frame.
+Put four markers on the tray, measure each from the arm base, and run:
+
+```bash
+python scripts/calibrate_homography.py
+```
+
+Paste the matrix it prints, then set `homography_calibrated: true`. Until that
+flag is set, a hardware run refuses to start.
 
 **`camera.tray_roi` / `camera.ramp_roi`** are fractions of the frame,
 `[x0, y0, x1, y1]`. Run `scripts/preview_classify.py` and adjust until each region

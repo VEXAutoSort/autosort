@@ -1,9 +1,7 @@
 """The SO-101 arm: pick one piece off the tray, set it on the ramp.
 
-The grasp comes from the overhead camera, not a trained policy — see
-`autosort/vision/locate.py`. This arm only has to execute a pose it is handed,
-which is the whole reason the job was split into stages. The earlier end-to-end
-ACT version is kept under archive/act/.
+The grasp comes from the overhead camera (`autosort/vision/locate.py`), so the
+arm only has to execute a pose it is handed.
 """
 from __future__ import annotations
 
@@ -49,17 +47,25 @@ class Arm:
     def pick(self, grasp) -> bool:
         """Descend onto `grasp`, close, lift. False if the gripper came up empty.
 
-        `grasp` is a GraspPose from autosort.vision.locate: tray millimetres plus
-        the yaw that closes the jaws across the piece's narrow dimension.
+        `grasp` is a GraspPose: a point in the arm's frame in mm, plus the yaw
+        that closes the jaws across the piece.
         """
         ik = self.cfg.ik
         above = ik["surface_z"] + ik["approach_clearance"]
+        deadline = time.monotonic() + self.cfg.pick_timeout_s
 
         self._open_gripper()
         self._send(self._solve(grasp.x, grasp.y, above, grasp.theta))
         self._send(self._solve(grasp.x, grasp.y, ik["surface_z"], grasp.theta))
         self._close_gripper()
         self._send(self._solve(grasp.x, grasp.y, above, grasp.theta))
+
+        # A write to a dead port blocks; without this the run loop hangs forever
+        # with the gripper closed somewhere over the tray.
+        if time.monotonic() > deadline:
+            raise TimeoutError(
+                f"pick took longer than arm.pick_timeout_s ({self.cfg.pick_timeout_s}s)"
+            )
 
         if not self.holding():
             log.info("arm: gripper closed on nothing")
@@ -87,10 +93,10 @@ class Arm:
 
     # --- inverse kinematics -------------------------------------------------
     def _solve(self, x: float, y: float, z: float, theta: float) -> dict[str, float]:
-        """Top-down IK for a 5-DOF arm reaching (x, y, z) in tray millimetres.
+        """Top-down IK: reach (x, y, z) in mm from the arm's base.
 
-        Planar two-link solve in the vertical plane through the target, with the
-        wrist held level so the gripper points straight down.
+        Two-link solve in the vertical plane through the target, wrist held level
+        so the gripper points straight down.
         """
         ik = self.cfg.ik
         l1, l2 = ik["link_1"], ik["link_2"]
@@ -119,17 +125,19 @@ class Arm:
 
     # --- plumbing -----------------------------------------------------------
     def _send(self, joints: dict[str, float]) -> None:
+        """Send one waypoint and wait for it. Open loop: the servos report
+        position but not whether they have settled, so the wait is a constant."""
         for name, value in joints.items():
             self._bus.write("Goal_Position", value, name)
-        time.sleep(0.35)
+        time.sleep(self.cfg.timing["move_s"])
 
     def _open_gripper(self) -> None:
         self._bus.write("Goal_Position", 70.0, "gripper")
-        time.sleep(0.3)
+        time.sleep(self.cfg.timing["grip_s"])
 
     def _close_gripper(self) -> None:
         self._bus.write("Goal_Position", 0.0, "gripper")
-        time.sleep(0.5)
+        time.sleep(self.cfg.timing["grip_s"])
 
 
 def _motor_table() -> dict[str, tuple[int, str]]:

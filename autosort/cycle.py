@@ -1,15 +1,8 @@
 """The run loop.
 
-One piece moves through the machine in four steps:
-
-    bucket tips a dose -> tray vibrates it apart -> arm picks one piece onto the
-    ramp -> camera classifies it -> ramp rotates to the bin and lowers
-
-The arm and the ramp overlap. As soon as the arm has set a piece down, the ramp
-starts classifying and dispensing it while the arm goes back for the next one.
-The only hard ordering is that the ramp must be clear before the arm places on
-it, so each cycle waits for the previous dispatch at exactly that point and
-nowhere else.
+The arm and the ramp overlap: the ramp classifies and dispenses one piece while
+the arm fetches the next. The one hard ordering is that the ramp must be clear
+before the arm places on it, so the cycle waits there and nowhere else.
 
     arm    |--pick--||place|--pick--||place|--pick--|
     ramp             |---dispatch---||---dispatch---|
@@ -108,8 +101,8 @@ def run(machine: Machine) -> Report:
                 log.warning("%d picks failed in a row, stopping", failures)
                 break
 
-            # 1. Keep the tray stocked. Dosing shakes the tray, so the ramp has to
-            #    be finished first or a piece could walk off it.
+            # 1. Restock. Dosing shakes the tray, so the ramp must be done first
+            #    or the piece on it walks off.
             if _tray_count(machine) == 0:
                 pending = _await(pending, report)
                 if empty_doses >= cfg.bucket.empty_doses:
@@ -132,7 +125,7 @@ def run(machine: Machine) -> Report:
                 failures += 1
                 continue
 
-            # 3. Pick it. This is the long step, and it overlaps the ramp below.
+            # 3. Pick it. The long step, and the one the ramp overlaps.
             if not machine.arm.pick(grasp):
                 machine.tray.nudge()
                 machine.tray.settle()

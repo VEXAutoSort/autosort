@@ -1,9 +1,4 @@
-"""Turn a frame of the stage into a millimetre measurement of the piece on it.
-
-Segmentation is a difference against a reference shot of the empty stage, not a
-threshold on the frame itself — a steel screw is as bright as white paper, but it
-still differs from bare paper.
-"""
+"""Turn a frame of the stage into a millimetre measurement of the piece on it."""
 from __future__ import annotations
 
 import logging

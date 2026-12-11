@@ -1,9 +1,4 @@
-"""The three simple mechanisms: bucket, tray, ramp.
-
-Each one is a thin wrapper over a servo on the shared bus. They hold no state
-beyond what they were told to do, so the cycle can reason about the machine
-without knowing anything about servos.
-"""
+"""Bucket, tray and ramp — one servo each, on the shared bus."""
 from __future__ import annotations
 
 import logging

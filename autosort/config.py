@@ -17,6 +17,11 @@ class RunCfg:
 
 
 @dataclass
+class BusCfg:
+    port: str
+
+
+@dataclass
 class BucketCfg:
     servo_id: int
     closed_deg: float
@@ -57,6 +62,8 @@ class CameraCfg:
     tray_roi: list[float]
     ramp_roi: list[float]
     homography: list[list[float]]
+    device: str | None = None
+    homography_calibrated: bool = False
 
 
 @dataclass
@@ -84,6 +91,7 @@ class RampCfg:
 @dataclass
 class Config:
     run: RunCfg
+    bus: BusCfg
     bucket: BucketCfg
     tray: TrayCfg
     arm: ArmCfg
@@ -103,6 +111,7 @@ class Config:
 
         cfg = Config(
             run=RunCfg(**raw.get("run", {})),
+            bus=BusCfg(**raw["bus"]),
             bucket=BucketCfg(**raw["bucket"]),
             tray=TrayCfg(**raw["tray"]),
             arm=ArmCfg(**raw["arm"]),
@@ -130,6 +139,12 @@ class Config:
             if name not in self.arm.poses:
                 raise ValueError(f"arm.poses.{name} is required")
 
+        if self.bus.port == self.arm.port:
+            raise ValueError(
+                f"bus.port and arm.port are both {self.bus.port} — the arm has its "
+                "own adapter; scripts/find_ports.sh names both"
+            )
+
         ids = [self.bucket.servo_id, self.tray.servo_id,
                self.ramp.rotate_servo_id, self.ramp.lower_servo_id]
         if len(set(ids)) != len(ids):
@@ -139,6 +154,19 @@ class Config:
             x0, y0, x1, y1 = roi
             if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
                 raise ValueError(f"camera.{name} must be [x0,y0,x1,y1] fractions with x0<x1, y0<y1")
+
+    def check_hardware(self) -> None:
+        """Extra checks that only matter on the real machine."""
+        import numpy as np
+
+        if not self.camera.homography_calibrated:
+            raise ValueError(
+                "camera.homography has not been calibrated for this build. Run "
+                "scripts/calibrate_homography.py and set "
+                "camera.homography_calibrated: true, or pass --sim."
+            )
+        if np.allclose(np.asarray(self.camera.homography, dtype=float), np.eye(3)):
+            raise ValueError("camera.homography is the identity matrix — not usable")
 
     def catalog_path(self) -> Path:
         """classifier.catalog, resolved against the repo root rather than the cwd."""

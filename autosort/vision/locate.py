@@ -1,9 +1,7 @@
 """Find a piece on the tray and work out where to grab it.
 
 Segment the tray, take the biggest blob that is clear of its neighbours, find its
-long axis with PCA, and grasp across the narrow dimension. No training data: the
-pieces are rigid and the tray is plain, which is exactly the case where measuring
-beats learning.
+long axis with PCA, and grasp across the narrow dimension.
 """
 from __future__ import annotations
 
@@ -78,12 +76,11 @@ def find_grasp(frame, background, threshold: int, px_per_mm: float,
 
 
 def _pick_target(pieces):
-    """The biggest piece that has empty space around it, or None if all are crowded.
+    """The biggest piece with empty space around it, or None if all are crowded.
 
-    Clearance is the gap between bounding boxes, not between centres: two pieces
-    touching each other have centres well apart but no gap, and grasping there
-    picks up both. Among the pieces that are clear, the largest is the steadiest
-    to grab, and picking by size keeps the choice deterministic.
+    Clearance is the gap between bounding boxes, not between centres — two
+    touching pieces have centres well apart but no gap, and grasping there picks
+    up both. Biggest wins so the choice is deterministic.
     """
     import cv2
 

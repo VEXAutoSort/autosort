@@ -33,7 +33,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--length", type=float, default=50.8,
                     help="long dimension of the reference part in mm (default: 2\" standoff)")
-    ap.add_argument("--index", type=int, default=None, help="camera index (default: cameras.box)")
+    ap.add_argument("--index", type=int, default=None, help="camera index (default: camera.index)")
     args = ap.parse_args()
 
     cfg = Config.load()

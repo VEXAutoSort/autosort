@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import cv2
 import numpy as np
@@ -135,3 +136,51 @@ def _shape_from(entry):
                     circularity=0.8, solidity=0.95, holes=0)
     defaults.update(entry.values)
     return Shape(**defaults)
+
+
+def test_two_threads_never_grab_from_the_camera_at_once():
+    """The cycle reads the tray while the classifier reads the ramp."""
+    import threading
+
+    from autosort.vision.camera import Camera
+
+    inside = 0
+    overlapped = False
+
+    class FakeCap:
+        def read(self):
+            nonlocal inside, overlapped
+            inside += 1
+            if inside > 1:
+                overlapped = True
+            time.sleep(0.001)
+            inside -= 1
+            return True, blank()
+
+    cam = Camera(Config.load().camera)
+    cam._cap = FakeCap()
+
+    threads = [threading.Thread(target=cam.grab) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert not overlapped
+
+
+def test_the_camera_prefers_a_by_id_path_and_falls_back_to_the_index():
+    """Indices shuffle on replug; the path is what survives a reboot."""
+    from autosort.vision.camera import Camera
+
+    cfg = Config.load().camera
+    cam = Camera(cfg)
+
+    cfg.device = "/dev/v4l/by-id/does-not-exist-on-this-machine"
+    assert cam.source() == cfg.index
+
+    cfg.device = __file__          # any path that does exist
+    assert cam.source() == __file__
+
+    cfg.device = None
+    assert cam.source() == cfg.index

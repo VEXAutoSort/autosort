@@ -1,9 +1,9 @@
-"""Stand-ins for every mechanism, so `python run.py --sim` exercises the real
-cycle with nothing plugged in.
+"""Stand-ins for every mechanism, so `run.py --sim` exercises the real cycle with
+nothing plugged in.
 
-The simulated machine keeps a bucket of pieces, spills a dose onto a tray when
-asked, and hands them out one at a time. Timings come from config.yaml, so the
-sim reports the cycle time the real machine is being designed around.
+Timings come from config.yaml, so the sim reports the cycle time the machine is
+being designed around. It does not simulate the camera or the IK, so it proves
+the sequencing and nothing about the optics or the geometry.
 """
 from __future__ import annotations
 

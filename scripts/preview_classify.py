@@ -70,7 +70,7 @@ def summarise(truth: str, trials: list) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--index", type=int, default=None, help="camera index (default: cameras.box)")
+    ap.add_argument("--index", type=int, default=None, help="camera index (default: camera.index)")
     ap.add_argument("--add", metavar="LABEL",
                     help="pressing 'r' appends a row with this label straight to the catalog")
     ap.add_argument("--test", metavar="LABEL",

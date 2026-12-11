@@ -3,8 +3,10 @@
 Before the machine was split into stages, one Action Chunking Transformer did the
 whole job: look at the tray, pick a piece, carry it, drop it in a bin.
 
-It worked for a single part. Teaching it to pick up one gear and drop it in a box
-took 50 teleoperated demonstrations. The problem was what came next. Twenty part
+It worked for a single part, eventually. Teaching it to pick up one gear and drop
+it in a box took 200 teleoperated demonstrations, and even then it kept missing
+until it planned the whole motion from the first camera frame, because the arm
+covers the overhead camera partway through a pick. The problem was what came next. Twenty part
 types into twenty bins needed hundreds or thousands more, and when a run failed
 there was no way to tell which part of the network had failed, because perception,
 grasping and placement all lived in the same weights.

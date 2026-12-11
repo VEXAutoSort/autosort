@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autosort.config import Config
 from autosort.cycle import Machine, run
 
+log = logging.getLogger("autosort")
+
 
 def build_machine(cfg: Config, simulated: bool, fast: bool) -> Machine:
     if simulated:
@@ -28,13 +30,15 @@ def build_machine(cfg: Config, simulated: bool, fast: bool) -> Machine:
         _world, parts = build(cfg, pieces=cfg.run.target_pieces, fast=fast)
         return Machine(cfg, **parts)
 
+    cfg.check_hardware()
+
     from autosort.hardware.arm import Arm
     from autosort.hardware.bus import Bus
     from autosort.hardware.mechanisms import Bucket, Ramp, Tray
     from autosort.vision.camera import Camera
     from autosort.vision.classify import Classifier
 
-    bus = Bus(cfg.arm.port.replace("ttyACM", "ttyUSB"))
+    bus = Bus(cfg.bus.port)
     camera = Camera(cfg.camera)
     return Machine(
         cfg,

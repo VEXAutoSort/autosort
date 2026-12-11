@@ -1,13 +1,9 @@
 """Name the piece sitting on the ramp.
 
-Measure it in millimetres, match the nearest entry in the VEX part table. There is
-no model and no training set: every fastener is #8-32 and every gear is 24
-diametral pitch, so part sizes fall on a known lattice.
-
-Two ways a piece comes back unknown, and they mean different things:
+Two ways it comes back unknown, and they mean different things:
     distance > max_distance    nothing in the table is that shape
     margin < min_confidence    two different labels fit about equally well
-Both go to the reject bin. A slow bin beats a wrong bin.
+Both go to the reject bin.
 """
 from __future__ import annotations
 

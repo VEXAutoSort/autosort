@@ -1,6 +1,8 @@
 """config.yaml has to catch its own mistakes before a run starts, not during one."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from autosort.config import Config
@@ -62,3 +64,48 @@ def test_the_arm_needs_all_three_poses():
 def test_catalog_path_resolves_from_the_repo_not_the_cwd():
     cfg = Config.load()
     assert cfg.catalog_path().exists()
+
+
+def test_an_uncalibrated_homography_blocks_a_hardware_run():
+    cfg = Config.load()
+    cfg.camera.homography_calibrated = False
+    with pytest.raises(ValueError, match="homography"):
+        cfg.check_hardware()
+
+    cfg.camera.homography_calibrated = True
+    cfg.check_hardware()
+
+
+def test_the_homography_puts_the_whole_tray_in_reach():
+    """Every tray corner has to be inside the arm's reach."""
+    import numpy as np
+
+    cfg = Config.load()
+    cam, ik = cfg.camera, cfg.arm.ik
+    h = np.asarray(cfg.camera.homography, dtype=float)
+    w_px = (cam.tray_roi[2] - cam.tray_roi[0]) * cam.width
+    h_px = (cam.tray_roi[3] - cam.tray_roi[1]) * cam.height
+    limit = math.sqrt((ik["link_1"] + ik["link_2"]) ** 2
+                      - (ik["base_height"] - ik["surface_z"]) ** 2) + ik["tool_len"]
+
+    for px, py in ((0, 0), (w_px, 0), (0, h_px), (w_px, h_px)):
+        v = h @ np.array([px, py, 1.0])
+        x, y = v[0] / v[2], v[1] / v[2]
+        assert math.hypot(x, y) <= limit, f"tray corner ({px}, {py}) is out of reach"
+
+
+def test_the_arm_budgets_match_its_waypoint_waits():
+    """pick_s and place_s drive the sim; move_s and grip_s drive the real arm.
+    If they drift apart the sim stops predicting the machine."""
+    t = Config.load().arm.timing
+    assert t["pick_s"] == pytest.approx(2 * t["grip_s"] + 3 * t["move_s"])
+    assert t["place_s"] == pytest.approx(t["grip_s"] + 2 * t["move_s"])
+
+
+def test_the_arm_and_the_mechanism_bus_are_different_ports():
+    """Two USB adapters. Pointing both at one port silently drives the wrong servos."""
+    cfg = Config.load()
+    assert cfg.bus.port != cfg.arm.port
+    cfg.bus.port = cfg.arm.port
+    with pytest.raises(ValueError, match="own adapter"):
+        cfg.validate()

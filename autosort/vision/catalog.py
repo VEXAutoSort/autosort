@@ -1,8 +1,8 @@
 """The VEX part table, and matching a measured shape against it.
 
-Every VEX fastener is #8-32 and every gear is 24 diametral pitch, so part
-dimensions land on a known lattice — identifying a piece is snapping a
-measurement to the nearest entry rather than recognising an image.
+Every VEX fastener is #8-32 and every gear is 24 diametral pitch, so part sizes
+land on a known lattice. Identifying a piece is snapping a measurement to the
+nearest entry in the table.
 """
 from __future__ import annotations
 
