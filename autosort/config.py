@@ -33,10 +33,17 @@ class BucketCfg:
 
 @dataclass
 class TrayCfg:
-    servo_id: int
-    vibrate_s: float
-    nudge_s: float
     settle_s: float
+    driver: str = "kasa"               # kasa: smart-plug motor (as built) | servo
+    kasa_host: str = ""
+    pulse_on_s: float = 0.6
+    pulse_off_s: float = 0.8
+    dose_pulses: int = 3
+    nudge_pulses: int = 1
+    center_mm: list[float] = field(default_factory=lambda: [205.0, 0.0])
+    floor_mm: float = 138.0            # flat floor, inside the cove
+    inner_mm: float = 154.0            # wall to wall
+    servo_id: int = 10                 # servo driver only
     shake_deg: float = 6.0
     shake_hz: float = 12.0
 
@@ -48,8 +55,12 @@ class ArmCfg:
     pick_timeout_s: float
     gripper_empty_pos: float
     poses: dict[str, dict[str, float]]
-    ik: dict[str, float]
+    ik: dict[str, Any]
     timing: dict[str, float]
+    gripper_open: float = 70.0         # gripper % while approaching a piece
+    jaw_open_mm: float = 34.0          # jaw tip to jaw tip at gripper_open
+    finger_mm: float = 6.0             # one jaw's thickness, for wall clearance
+    max_step_deg: float = 10.0         # lerobot clips any joint step bigger than this
 
 
 @dataclass
@@ -147,8 +158,27 @@ class Config:
                 "own adapter; scripts/find_ports.sh names both"
             )
 
-        ids = [self.bucket.servo_id, self.tray.servo_id,
-               self.ramp.rotate_servo_id, self.ramp.lower_servo_id]
+        if self.tray.driver not in ("kasa", "servo"):
+            raise ValueError(f"tray.driver must be kasa or servo, not {self.tray.driver!r}")
+        if self.tray.driver == "kasa" and not self.tray.kasa_host:
+            raise ValueError("tray.kasa_host is empty — `kasa discover` prints the plug's address")
+        if self.tray.driver == "kasa" and self.tray.pulse_on_s < 0.3:
+            raise ValueError(
+                f"tray.pulse_on_s {self.tray.pulse_on_s}s is shorter than the smart plug "
+                "can switch reliably; use 0.3 s or more")
+        if self.tray.dose_pulses < 1 or self.tray.nudge_pulses < 1:
+            raise ValueError("tray.dose_pulses and tray.nudge_pulses must be at least 1")
+
+        for key in ("grasp_z", "approach_clearance"):
+            if key not in self.arm.ik:
+                raise ValueError(f"arm.ik.{key} is required")
+        if self.arm.ik["grasp_z"] + self.arm.ik["approach_clearance"] < 30:
+            raise ValueError("arm.ik.approach_clearance must lift the gripper above the "
+                             "tray wall (24 mm) before it moves sideways")
+
+        ids = [self.bucket.servo_id, self.ramp.rotate_servo_id, self.ramp.lower_servo_id]
+        if self.tray.driver == "servo":
+            ids.append(self.tray.servo_id)
         if len(set(ids)) != len(ids):
             raise ValueError(f"two mechanisms share a servo id: {ids}")
 
@@ -169,6 +199,10 @@ class Config:
             )
         if np.allclose(np.asarray(self.camera.homography, dtype=float), np.eye(3)):
             raise ValueError("camera.homography is the identity matrix — not usable")
+        if not self.arm.ik.get("calibrated", False):
+            raise ValueError(
+                "arm.ik has not been fitted to this arm and tray. Run "
+                "scripts/calibrate_ik.py (it sets arm.ik.calibrated: true), or pass --sim.")
 
     def catalog_path(self) -> Path:
         """classifier.catalog, resolved against the repo root rather than the cwd."""

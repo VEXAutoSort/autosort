@@ -14,8 +14,9 @@ Only one program can hold the servo bus, so close anything else that has it open
 bash scripts/find_ports.sh
 ```
 
-Two serial ports. The one whose scan answers `[7, 8, 9, 10]` is the mechanism
-bus; the one that answers `[1..6]` is the arm.
+Two serial ports. The one whose scan answers `[7, 8, 9]` is the mechanism
+bus; the one that answers `[1..6]` is the arm. The tray is not on either: its
+motor is on a Kasa smart plug.
 
 ```bash
 python -m autosort.hardware.bus --port <MECH-PORT> scan
@@ -26,7 +27,7 @@ python -m autosort.hardware.bus --port <MECH-PORT> scan
 | `arm.port` | |
 | `bus.port` — the mechanism bus | |
 
-All four of 7, 8, 9, 10 must answer. If one is missing, reseat its daisy-chain
+All three of 7, 8, 9 must answer. If one is missing, reseat its daisy-chain
 connector before going further — a servo that answers intermittently will waste
 the rest of this hour.
 
@@ -41,9 +42,9 @@ Ruler, arm powered off. Pivot centre to pivot centre.
 | `ik.link_1` — shoulder pivot to elbow pivot | |
 | `ik.link_2` — elbow pivot to wrist pivot | |
 | `ik.tool_len` — wrist pivot to gripper tip, jaws closed | |
-| `ik.base_height` — shoulder pivot above the tray surface | |
 
-A millimetre or two out is fine. Ten is not.
+A millimetre or two out is fine. Ten is not. Where the shoulder sits is fitted in
+step 5b, not measured.
 
 ---
 
@@ -80,17 +81,23 @@ python scripts/preview_classify.py
 
 ---
 
-## 4. Tray geometry — 5 min
+## 4. Tray placement and marks — 10 min
 
-Two ruler measurements, from the arm's base.
+Square the tray to the arm: its sides parallel to the arm's straight-out line.
+Then measure from the arm's **pan axis** (the vertical axis it swivels on).
 
 | | value |
 |---|---|
-| base to the tray's **near edge**, straight out | |
-| tray centre **left (+) or right (−)** of the base | |
+| `tray.center_mm` — tray centre `[out, left(+)/right(−)]` | |
 
-Put these two into the matrix in `config.yaml`; that gets most of the
-accuracy before you click anything.
+The SO-101 only reaches the whole 138 mm floor with the gripper pointing straight
+down if the tray centre is within about 140–165 mm of the pan axis; out to about
+180–200 mm it tilts the gripper up to 20° for the far corners. `pytest` checks
+whatever you enter.
+
+Put masking tape on the floor and mark the 3x3 grid that `scripts/calibrate_ik.py`
+prints (50 mm apart around the centre) with a fine pen. Steps 5 and 5b both use
+these marks.
 
 ---
 
@@ -100,12 +107,9 @@ accuracy before you click anything.
 python scripts/calibrate_homography.py
 ```
 
-Edit `TRAY_POINTS` at the top of the script to your tray's four corners in the
-arm's frame (+x straight out, +y to the left), using the two numbers from step 4.
-Then click those four corners in the same order.
-
-It prints a residual per corner. **Under a millimetre or two, or do it again** —
-a sloppy click here is the gripper missing by a centimetre later.
+Click the nine marks from step 4 in the order printed. It prints a residual per
+mark. **Under a millimetre or two, or do it again** — a sloppy click here is the
+gripper missing by a centimetre later.
 
 | | value |
 |---|---|
@@ -116,25 +120,51 @@ Set `camera.homography_calibrated: true` only once this is done.
 
 ---
 
+## 5b. Teach the arm the tray — 10 min
+
+```bash
+python scripts/calibrate_ik.py --verify
+```
+
+Joints go limp, gripper shuts. Jaw tips on each mark, gripper about vertical,
+ENTER. Then turn the wrist as it asks. It fits the joint signs and offsets, writes
+them into `config.yaml` and sets `arm.ik.calibrated: true`; `--verify` then hovers
+over every mark so you can see the result.
+
+| | value |
+|---|---|
+| rms miss | |
+| worst mark | |
+
+Under 2 mm rms. Over that, re-teach the marks it flags.
+
+---
+
 ## 6. Servo angles — 15 min
 
 Jog each one, SPACE to record, `q` to quit. It prints everything you recorded.
 
 ```bash
 python -m autosort.hardware.bus jog 7     # bucket
-python -m autosort.hardware.bus jog 10    # tray
 python -m autosort.hardware.bus jog 8     # ramp rotate
 python -m autosort.hardware.bus jog 9     # ramp lower
 ```
 
 | | value |
 |---|---|
-| `tray.shake_deg` / `shake_hz` — raise until pieces separate, lower if they walk off | |
 | `bucket.closed_deg` — holds the pieces back | |
 | `bucket.open_deg` — a dose falls out and then stops | |
 | `ramp.level_deg` — flat enough to hold a piece still | |
 | `ramp.lowered_deg` — least tilt that still slides a piece off | |
 | `ramp.bins` × 7 — ramp parked over each bin | |
+
+The tray: `python -m autosort.hardware.shaker pulse 3` with a dose of nylon
+spacers on it. Knob at about 40%.
+
+| | value |
+|---|---|
+| `tray.kasa_host` — from `kasa discover` | |
+| `tray.pulse_on_s` / `pulse_off_s` / `dose_pulses` — pile spreads, nothing jumps the wall | |
 
 For `lowered_deg`, use your **lightest** part. The heavy ones slide at any tilt;
 a nylon spacer is what decides this number.
@@ -146,7 +176,8 @@ that, rather than leaving 15 and hoping.
 
 ## 7. Arm poses — 10 min
 
-Teleoperate the arm into each pose and read the joint angles off the follower.
+`python scripts/calibrate_ik.py --poses` frees the joints; pose the arm by hand and
+press ENTER for each. It prints the lines to paste.
 
 | | value |
 |---|---|
@@ -171,7 +202,7 @@ Clear the tray and the ramp first; the arm moves with an empty gripper.
 | | value |
 |---|---|
 | `bucket.open_s` | |
-| `tray.vibrate_s` / `nudge_s` | |
+| tray dose / nudge pulses | |
 | `ramp.deg_per_s` | |
 | `arm.timing.move_s` / `grip_s` | |
 | implied seconds per piece | |
@@ -192,7 +223,9 @@ python run.py -n 5
 Watch all five. What to look for, in order of what usually goes wrong:
 
 - gripper arrives **centred** on the piece — if not, the homography is off
-- gripper closes on **one** piece, not two — if not, raise `tray.vibrate_s`
+- gripper closes on **one** piece, not two — if not, raise `tray.dose_pulses`
+- nothing leaves the tray while it shakes — if it does, lower the knob or
+  lengthen `tray.pulse_off_s`
 - piece sits still on the ramp while the camera reads it — if not, `ramp.level_deg`
 - piece actually slides off — if not, `ramp.lowered_deg`
 - it lands in the **right** bin — if not, that bin's angle

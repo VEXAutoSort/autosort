@@ -12,3 +12,6 @@ models/*
 # orchestrator run logs (runs/<timestamp>/run.log, log.csv)
 runs/
 .pytest_cache/
+
+# pip install -e .
+*.egg-info/
