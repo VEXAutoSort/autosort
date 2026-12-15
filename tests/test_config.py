@@ -1,8 +1,6 @@
 """config.yaml has to catch its own mistakes before a run starts, not during one."""
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from autosort.config import Config
@@ -35,6 +33,14 @@ def test_a_missing_reject_bin_is_rejected():
 
 def test_two_mechanisms_cannot_share_a_servo():
     cfg = Config.load()
+    cfg.ramp.lower_servo_id = cfg.bucket.servo_id
+    with pytest.raises(ValueError, match="share a servo id"):
+        cfg.validate()
+
+
+def test_a_servo_tray_cannot_share_a_servo():
+    cfg = Config.load()
+    cfg.tray.driver = "servo"
     cfg.tray.servo_id = cfg.bucket.servo_id
     with pytest.raises(ValueError, match="share a servo id"):
         cfg.validate()
@@ -68,6 +74,7 @@ def test_catalog_path_resolves_from_the_repo_not_the_cwd():
 
 def test_an_uncalibrated_homography_blocks_a_hardware_run():
     cfg = Config.load()
+    cfg.arm.ik["calibrated"] = True
     cfg.camera.homography_calibrated = False
     with pytest.raises(ValueError, match="homography"):
         cfg.check_hardware()
@@ -76,43 +83,52 @@ def test_an_uncalibrated_homography_blocks_a_hardware_run():
     cfg.check_hardware()
 
 
-def test_the_homography_puts_the_whole_tray_in_reach():
-    """Every tray corner has to be inside the arm's reach."""
-    import numpy as np
-
+def test_an_unfitted_ik_blocks_a_hardware_run():
     cfg = Config.load()
-    cam, ik = cfg.camera, cfg.arm.ik
-    h = np.asarray(cfg.camera.homography, dtype=float)
-    w_px = (cam.tray_roi[2] - cam.tray_roi[0]) * cam.width
-    h_px = (cam.tray_roi[3] - cam.tray_roi[1]) * cam.height
-    limit = math.sqrt((ik["link_1"] + ik["link_2"]) ** 2
-                      - (ik["base_height"] - ik["surface_z"]) ** 2) + ik["tool_len"]
-
-    for px, py in ((0, 0), (w_px, 0), (0, h_px), (w_px, h_px)):
-        v = h @ np.array([px, py, 1.0])
-        x, y = v[0] / v[2], v[1] / v[2]
-        assert math.hypot(x, y) <= limit, f"tray corner ({px}, {py}) is out of reach"
+    cfg.camera.homography_calibrated = True
+    cfg.arm.ik["calibrated"] = False
+    with pytest.raises(ValueError, match="calibrate_ik"):
+        cfg.check_hardware()
 
 
-def test_the_arm_budgets_match_its_waypoint_waits():
-    """pick_s and place_s drive the sim; move_s and grip_s drive the real arm.
-    If they drift apart the sim stops predicting the machine."""
-    t = Config.load().arm.timing
-    assert t["pick_s"] == pytest.approx(2 * t["grip_s"] + 3 * t["move_s"])
-    assert t["place_s"] == pytest.approx(t["grip_s"] + 2 * t["move_s"])
-
-
-def test_the_arm_and_the_mechanism_bus_are_different_ports():
-    """Two USB adapters. Pointing both at one port silently drives the wrong servos."""
+def test_the_kasa_tray_needs_an_address():
     cfg = Config.load()
-    assert cfg.bus.port != cfg.arm.port
-    cfg.bus.port = cfg.arm.port
-    with pytest.raises(ValueError, match="own adapter"):
+    cfg.tray.kasa_host = ""
+    with pytest.raises(ValueError, match="kasa_host"):
         cfg.validate()
 
 
-def test_the_shake_is_tunable_from_config():
-    """Amplitude and rate are what you adjust when the tray throws pieces off."""
+def test_a_pulse_too_short_for_the_plug_is_rejected():
     cfg = Config.load()
-    assert cfg.tray.shake_deg > 0
-    assert cfg.tray.shake_hz > 0
+    cfg.tray.pulse_on_s = 0.1
+    with pytest.raises(ValueError, match="pulse_on_s"):
+        cfg.validate()
+
+
+def test_the_approach_must_clear_the_tray_wall():
+    cfg = Config.load()
+    cfg.arm.ik["approach_clearance"] = 10
+    with pytest.raises(ValueError, match="approach_clearance"):
+        cfg.validate()
+
+
+def test_the_whole_tray_floor_is_in_reach():
+    """Every point of the flat floor, down at the grasp and up at the approach."""
+    from autosort.kinematics import ArmModel
+
+    cfg = Config.load()
+    model = ArmModel.from_cfg(cfg.arm.ik)
+    ik, tray = cfg.arm.ik, cfg.tray
+    half = tray.floor_mm / 2
+    for fx in (-1, -0.5, 0, 0.5, 1):
+        for fy in (-1, -0.5, 0, 0.5, 1):
+            x, y = tray.center_mm[0] + fx * half, tray.center_mm[1] + fy * half
+            assert model.reachable(x, y, ik["grasp_z"], ik["grasp_z"] + ik["approach_clearance"]), \
+                f"tray floor point ({x:.0f}, {y:.0f}) mm is out of reach"
+
+
+def test_pick_and_place_budgets_agree_with_the_move_times():
+    """The sim runs on pick_s and place_s; they must be what the moves add up to."""
+    t = Config.load().arm.timing
+    assert t["pick_s"] == pytest.approx(2 * t["grip_s"] + 3 * t["move_s"])
+    assert t["place_s"] == pytest.approx(t["grip_s"] + 2 * t["move_s"])

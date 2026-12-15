@@ -1,4 +1,5 @@
-"""Bucket, tray and ramp — one servo each, on the shared bus."""
+"""Bucket, tray and ramp. The bucket and ramp are servos on the shared bus; the
+tray's shaker is a smart-plug motor (or a servo), see shaker.py."""
 from __future__ import annotations
 
 import logging
@@ -30,37 +31,44 @@ class Bucket:
 
 
 class Tray:
-    """One motor. Vibrates the tray so a dropped dose spreads into separate pieces.
+    """The vibrating tray. Pulses its shaker to spread a dropped dose into separate
+    pieces, and again, shorter, to reshuffle after a failed pick.
 
-    The servo is driven back and forth a few degrees rather than spun; that is what
-    makes it a shaker instead of a motor with an eccentric weight.
+    The shaker is a smart-plug motor or a servo (see shaker.py); the tray only
+    decides how many pulses. `settle_s` after the last pulse lets the motor coast
+    down and the plate stop before the camera looks.
     """
 
-    def __init__(self, cfg: TrayCfg, bus: Bus):
+    def __init__(self, cfg: TrayCfg, shaker):
         self.cfg = cfg
-        self.bus = bus
+        self.shaker = shaker
 
     def home(self) -> None:
-        self.bus.move(self.cfg.servo_id, 0.0)
+        self.shaker.open()
 
-    def vibrate(self, seconds: float | None = None) -> None:
-        seconds = self.cfg.vibrate_s if seconds is None else seconds
-        log.info("tray: vibrating %.1fs", seconds)
-        half_period = 1.0 / (2 * self.cfg.shake_hz)
-        end = time.monotonic() + seconds
-        sign = 1
-        while time.monotonic() < end:
-            self.bus.move(self.cfg.servo_id, sign * self.cfg.shake_deg, speed=0)
-            time.sleep(half_period)
-            sign = -sign
-        self.bus.move(self.cfg.servo_id, 0.0)
+    def vibrate(self, pulses: int | None = None) -> None:
+        n = self.cfg.dose_pulses if pulses is None else pulses
+        log.info("tray: %d pulse(s) of %.1fs", n, self.cfg.pulse_on_s)
+        self.shaker.pulses(n, self.cfg.pulse_on_s, self.cfg.pulse_off_s)
 
     def nudge(self) -> None:
-        """Short shake to reshuffle the pile after a failed pick."""
-        self.vibrate(self.cfg.nudge_s)
+        """A short shake to reshuffle the pile after a failed pick."""
+        self.vibrate(self.cfg.nudge_pulses)
 
     def settle(self) -> None:
         time.sleep(self.cfg.settle_s)
+
+    def stop(self) -> None:
+        self.shaker.close()
+
+
+def make_shaker(cfg: TrayCfg, bus: Bus):
+    """The shaker tray.driver names."""
+    from .shaker import KasaShaker, ServoShaker
+
+    if cfg.driver == "kasa":
+        return KasaShaker(cfg.kasa_host)
+    return ServoShaker(bus, cfg.servo_id, cfg.shake_deg, cfg.shake_hz)
 
 
 class Ramp:

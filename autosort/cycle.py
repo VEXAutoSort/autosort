@@ -76,8 +76,9 @@ class Machine:
         log.info("machine ready")
 
     def stop(self) -> None:
-        for shutdown in (self.arm.home, self.arm.disconnect, self.classifier.disconnect,
-                         self.camera.close, self.bus.close):
+        # The shaker first: a motor left running flings the tray empty.
+        for shutdown in (self.tray.stop, self.arm.home, self.arm.disconnect,
+                         self.classifier.disconnect, self.camera.close, self.bus.close):
             try:
                 shutdown()
             except Exception as exc:
@@ -190,6 +191,23 @@ def _find_grasp(machine: Machine):
         return GraspPose(0.0, 0.0, 0.0, 10.0) if machine.camera.tray_count() else None
     from .vision.locate import find_grasp
 
-    cam = machine.cfg.camera
     return find_grasp(machine.camera.tray_view(), machine.camera.tray_background(),
-                      cam.diff_threshold, cam.px_per_mm, cam.homography)
+                      machine.cfg.camera.diff_threshold, machine.cfg.camera.px_per_mm,
+                      machine.cfg.camera.homography, accept=_grasp_check(machine))
+
+
+def _grasp_check(machine: Machine):
+    """A grasp is worth trying only if the jaws clear the walls and the arm reaches."""
+    from .kinematics import ArmModel
+    from .vision.locate import grasp_fits_tray
+
+    tray, arm = machine.cfg.tray, machine.cfg.arm
+    model = ArmModel.from_cfg(arm.ik)
+    above = arm.ik["grasp_z"] + arm.ik["approach_clearance"]
+
+    def accept(g) -> bool:
+        return (grasp_fits_tray(g, tray.center_mm, tray.floor_mm, tray.inner_mm,
+                                arm.jaw_open_mm, arm.finger_mm)
+                and model.reachable(g.x, g.y, arm.ik["grasp_z"], above))
+
+    return accept

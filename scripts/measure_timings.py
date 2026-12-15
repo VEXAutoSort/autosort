@@ -53,11 +53,11 @@ def main() -> None:
     cfg = Config.load(args.config)
 
     from autosort.hardware.bus import Bus
-    from autosort.hardware.mechanisms import Bucket, Ramp, Tray
+    from autosort.hardware.mechanisms import Bucket, Ramp, Tray, make_shaker
 
     bus = Bus(cfg.bus.port)
     bus.open()
-    bucket, tray, ramp = Bucket(cfg.bucket, bus), Tray(cfg.tray, bus), Ramp(cfg.ramp, bus)
+    bucket, tray, ramp = Bucket(cfg.bucket, bus), Tray(cfg.tray, make_shaker(cfg.tray, bus)), Ramp(cfg.ramp, bus)
 
     results = {}
     try:
@@ -69,8 +69,8 @@ def main() -> None:
         results["bucket.open_s"] = timed("tip and close", bucket.release_dose, args.repeats)
 
         print("tray")
-        results["tray.vibrate_s"] = timed("vibrate", tray.vibrate, args.repeats)
-        results["tray.nudge_s"] = timed("nudge", tray.nudge, args.repeats)
+        results["tray dose shake"] = timed("dose pulses", tray.vibrate, args.repeats)
+        results["tray nudge"] = timed("nudge pulse", tray.nudge, args.repeats)
 
         print("ramp")
         labels = [l for l in cfg.ramp.bins if l != "unknown"]
@@ -114,6 +114,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\ninterrupted")
     finally:
+        tray.stop()
         bus.close()
 
     print("=" * 62)

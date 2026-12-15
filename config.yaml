@@ -13,7 +13,7 @@ run:
 
 # --- The servo bus the bucket, tray and ramp share. ---------------------------
 # A separate USB adapter from the arm's. `scripts/find_ports.sh` names both; this
-# is the one whose scan answers [7, 8, 9, 10], not the one that answers [1..6].
+# is the one whose scan answers [7, 8, 9], not the one that answers [1..6].
 bus:
   port: /dev/ttyUSB0
 
@@ -26,35 +26,69 @@ bucket:
   open_s: 0.8                  # how long it stays open
   empty_doses: 3               # this many doses with nothing on the tray = bucket empty
 
-# --- Tray: one motor. Vibrates to spread the dose into separate pieces. -------
+# --- Tray: the vibrating table the arm picks from. ---------------------------
+# A sealed 12 V vibration motor under a sprung plate. Its knob (about 40%) sets
+# how hard it shakes; a Kasa HS103 smart plug switches it, so software only sets
+# the rhythm. Pulses, not one long shake: each burst spreads the pile, and the
+# pause lets light parts land before they build enough bounce to clear the wall.
+#   python -m autosort.hardware.shaker pulse 3      bench the plug on its own
 tray:
+  driver: kasa                 # kasa (as built) | servo (a bus servo swung a few degrees)
+  kasa_host: 192.168.1.38      # `kasa discover`; reserve it in the router so it never changes
+  pulse_on_s: 0.6              # one burst. Under ~0.3 s the plug's Wi-Fi lag eats it
+  pulse_off_s: 0.8             # long enough for the motor to coast down and parts to land
+  dose_pulses: 3               # after a dose drops in
+  nudge_pulses: 1              # after a failed pick, or when nothing is clear to grab
+  settle_s: 0.6                # after the last pulse, before the camera looks
+  # Where the tray is, in the arm's frame (mm, +x out from the base, +y left).
+  # Plate v12b: 154 mm wall to wall, 138 mm flat floor inside the 8 mm cove.
+  # Mark the calibration points from center_mm; scripts/calibrate_homography.py
+  # and scripts/calibrate_ik.py both use the same marks.
+  center_mm: [150, 0]          # measure it; top-down reaches the whole floor out to ~140-165
+  floor_mm: 138
+  inner_mm: 154
+  # servo driver only
   servo_id: 10
-  vibrate_s: 2.0               # shake time after a dose
-  nudge_s: 0.7                 # shorter shake when a pick fails, to reshuffle
-  settle_s: 0.6                # wait for pieces to stop moving before imaging
-  shake_deg: 6.0               # amplitude: how far the servo swings each way
-  shake_hz: 12.0               # how fast it reverses
+  shake_deg: 6.0
+  shake_hz: 12.0
 
 # --- Arm: SO-101. Picks one piece off the tray and sets it on the ramp. -------
 # The grasp is computed from the overhead camera (segment, PCA for the long axis,
-# homography to tray millimetres), not from a trained policy. The ACT version is
-# archived under archive/act/.
+# homography to the arm's millimetres) and a top-down IK fitted to this arm, not
+# from a trained policy. The ACT version is archived under archive/act/.
 arm:
   port: /dev/ttyACM0           # scripts/find_ports.sh
   id: autosort_follower
   pick_timeout_s: 20
-  gripper_empty_pos: 5.0       # gripper % below which it closed on nothing
-  poses:                       # degrees, read off the arm during teleop
+  gripper_empty_pos: 5.0       # gripper % below which it closed on nothing — check with a washer
+  gripper_open: 70.0           # gripper % on the way down to a piece
+  jaw_open_mm: 34.0            # measured jaw tip to jaw tip at gripper_open
+  finger_mm: 6.0               # one jaw's thickness; grasps keep this far off the wall
+  max_step_deg: 10.0           # lerobot refuses to move a joint further than this in one step
+  # Read off the arm with scripts/calibrate_ik.py --poses. lerobot degrees
+  # (use_degrees: true), the same units the IK sends.
+  poses:
     home:       {shoulder_pan: 0,  shoulder_lift: -100, elbow_flex: 100, wrist_flex: 40, wrist_roll: 0, gripper: 50}
     tray_hover: {shoulder_pan: 0,  shoulder_lift: -55,  elbow_flex: 70,  wrist_flex: 10, wrist_roll: 0, gripper: 60}
     ramp_place: {shoulder_pan: 78, shoulder_lift: -42,  elbow_flex: 58,  wrist_flex: 22, wrist_roll: 0, gripper: 60}
-  ik:                          # link geometry in mm
-    link_1: 116.0              # shoulder pivot to elbow
-    link_2: 135.0              # elbow to wrist pivot
-    tool_len: 105.0            # wrist pivot to gripper tip
-    base_height: 120.0         # shoulder pivot above the tray
-    surface_z: 12.0            # gripper-tip height at the grasp
-    approach_clearance: 60.0   # descend to the grasp from this height
+  ik:
+    # Ruler, pivot centre to pivot centre (docs/BENCH.md step 2).
+    link_1: 116.0              # shoulder pivot to elbow pivot
+    link_2: 135.0              # elbow pivot to wrist pivot
+    tool_len: 105.0            # wrist pivot to gripper tip, jaws closed
+    # Fitted by scripts/calibrate_ik.py — do not hand-edit. The fit also finds
+    # where the shoulder really is, so these two start as rough guesses.
+    base_height: 120.0         # shoulder pivot above the tray floor
+    shoulder_x: 0.0            # shoulder pivot ahead of the pan axis
+    signs:   {shoulder_pan: 1, shoulder_lift: 1, elbow_flex: 1, wrist_flex: 1, wrist_roll: 1}
+    offsets: {shoulder_pan: 0, shoulder_lift: 0, elbow_flex: 0, wrist_flex: 0, wrist_roll: 0}
+    calibrated: false          # a real run refuses to start until the fit has been done
+    # Heights above the tray floor. The plate rides on springs, so a grasp a
+    # millimetre or two low just presses it down instead of jamming the jaws, and
+    # that covers the plate sinking as the dose gets heavier.
+    grasp_z: -1.5              # gripper tip at the grasp
+    approach_clearance: 50.0   # descend from here: clears the 24 mm wall
+    pitches: [-90, -80, -70]   # tool angles to try, straight down first; tilt reaches further
   timing:
     move_s: 2.8                # wait for one waypoint to be reached
     grip_s: 1.0                # wait for the gripper to open or close
@@ -82,11 +116,10 @@ camera:
   ramp_roi: [0.30, 0.62, 0.70, 0.98]   # fraction of frame holding the ramp stage
   # 3x3, tray pixels -> millimetres in the arm's frame.
   #
-  # Tray near edge 150 mm out from the arm base, long axis left-right: x 150-254,
-  # y -136..+136, all four corners inside the arm's 332 mm reach.
-  # scripts/calibrate_homography.py writes this.
+  # scripts/calibrate_homography.py prints this, from the same tray marks that
+  # scripts/calibrate_ik.py teaches the arm.
   homography: [[0, -0.31546, 254.1], [-0.31546, 0, 136.3], [0, 0, 1]]
-  homography_calibrated: true
+  homography_calibrated: false   # this matrix was for the old 272 mm tray; redo it for plate v12b
 
 # --- Classifier: measure the piece on the ramp, match the VEX part table. -----
 classifier:

@@ -184,3 +184,65 @@ def test_the_camera_prefers_a_by_id_path_and_falls_back_to_the_index():
 
     cfg.device = None
     assert cam.source() == cfg.index
+
+
+# --- the vibrating tray: walls, the cove, and the arm's frame ------------------
+
+def test_a_wall_ghost_is_not_a_piece():
+    """The sprung plate never comes back to exactly where it was in the empty
+    photo, so the wall edge shows up as a thin line in the difference."""
+    bg = blank()
+    frame = bg.copy()
+    cv2.rectangle(frame, (0, 0), (639, 3), (40, 40, 40), -1)          # top wall, 4 px
+    cv2.rectangle(frame, (0, 0), (3, 419), (40, 40, 40), -1)          # and the left, an L
+    assert count_pieces(frame, bg, THRESHOLD) == 0
+    assert find_grasp(frame, bg, THRESHOLD, PX_PER_MM) is None
+
+
+def test_a_piece_against_the_wall_counts_but_is_not_grabbed():
+    """Counting it stops the bucket dosing again; not grabbing it keeps the jaws
+    off the wall. The next pulse walks it down the cove."""
+    bg = blank()
+    frame = bg.copy()
+    cv2.circle(frame, (8, 210), mm(5), (40, 40, 40), -1)
+    assert count_pieces(frame, bg, THRESHOLD) == 1
+    assert find_grasp(frame, bg, THRESHOLD, PX_PER_MM) is None
+
+
+def test_the_jaw_angle_goes_through_the_homography():
+    """The camera's axes are swapped and flipped relative to the arm's (as in the
+    shipped homography). A bar lying along the image x axis lies along the arm's
+    y axis, so the jaws must close along the arm's x axis."""
+    bg = blank()
+    frame = bg.copy()
+    cv2.rectangle(frame, (250, 200), (250 + mm(30), 200 + mm(6)), (40, 40, 40), -1)
+    h = [[0, -0.125, 200.0], [-0.125, 0, 40.0], [0, 0, 1]]           # 8 px/mm, swapped
+
+    grasp = find_grasp(frame, bg, THRESHOLD, PX_PER_MM, homography=h)
+    assert grasp is not None
+    assert abs(math.cos(grasp.theta)) == pytest.approx(1.0, abs=0.02)
+
+
+def test_grasps_too_close_to_the_wall_are_refused():
+    from autosort.vision.locate import GraspPose, grasp_fits_tray
+
+    def fits(x, y, theta):
+        return grasp_fits_tray(GraspPose(x, y, theta, 6.0), center_mm=(150, 0),
+                               floor_mm=138, inner_mm=154, jaw_open_mm=34, finger_mm=6)
+
+    assert fits(150, 0, 0.0)                      # centre
+    assert not fits(150 + 72, 0, 0.0)             # in the cove
+    # 60 mm from centre: jaws closing toward the wall reach 60 + 23 > 77
+    assert not fits(150 + 60, 0, 0.0)
+    # same spot, jaws closing parallel to that wall: fine
+    assert fits(150 + 60, 0, math.pi / 2)
+
+
+def test_a_refused_piece_falls_through_to_the_next():
+    bg = blank()
+    frame = bg.copy()
+    cv2.circle(frame, (150, 210), mm(6), (40, 40, 40), -1)     # bigger, but refused
+    cv2.circle(frame, (480, 210), mm(4), (40, 40, 40), -1)
+    grasp = find_grasp(frame, bg, THRESHOLD, PX_PER_MM, accept=lambda g: g.x > 300 / PX_PER_MM)
+    assert grasp is not None
+    assert grasp.x == pytest.approx(480 / PX_PER_MM, abs=1.0)

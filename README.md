@@ -19,7 +19,7 @@ recycling.
 
 ```
 bucket tips a dose onto the tray
-  -> tray vibrates the pieces apart
+  -> tray pulses its vibration motor to spread the pieces apart
     -> SO-101 picks one and sets it on the ramp
       -> overhead camera measures it and names it
         -> ramp turns to that bin and lowers, and the piece slides in
@@ -108,13 +108,16 @@ explains each value in more detail.
 python scripts/list_cameras.py             # camera index, and the sizes it really gives
 python scripts/calibrate_scale.py          # px/mm, written back into config.yaml
 python scripts/calibrate_homography.py     # tray pixels -> the arm's millimetres
+python scripts/calibrate_ik.py --verify    # teach the arm the same tray marks
+python -m autosort.hardware.shaker pulse 3 # the tray's smart-plug motor on its own
 python scripts/measure_timings.py          # time the real mechanisms, no calibration needed
 python scripts/preview_classify.py         # live measurement, match, distance, margin
 python -m autosort.hardware.bus scan       # which servos answer
 python -m pytest tests                     # no hardware needed
 ```
 
-Two constants carry everything: `px_per_mm` and the homography. Re-measure
+Three calibrations carry everything: `px_per_mm`, the homography, and the arm's
+fitted IK. The last two are taught on the same nine marks on the tray floor. Re-measure
 `px_per_mm` whenever the camera moves or the lens is refocused, because focusing
 an M12 lens changes the magnification along with the sharpness.
 
@@ -126,9 +129,11 @@ config.yaml             every parameter
 autosort/
   config.py             load config.yaml, refuse bad combinations before a run
   cycle.py              the run loop and the arm/ramp overlap
+  kinematics.py         top-down IK for the SO-101, and the fit that calibrates it
   hardware/
     bus.py              the servo bus the bucket, tray and ramp share
     mechanisms.py       bucket, tray, ramp
+    shaker.py           the tray's vibration motor on a Kasa smart plug, pulsed
     arm.py              SO-101: IK, pick, place
     sim.py              a fake machine, so the cycle runs with nothing plugged in
   vision/

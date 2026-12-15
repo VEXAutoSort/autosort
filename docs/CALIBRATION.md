@@ -1,8 +1,8 @@
 # Calibration
 
 The build-specific values in `config.yaml` belong to one build. This is how to
-read each one off the machine. Nothing here needs the arm; it is all the servo bus
-and the camera.
+read each one off the machine. Sections 1 to 3 are the servo bus and the tray's smart plug;
+section 4 is the camera and teaching the arm the tray.
 
 Close anything else that has the bus open first — only one program can hold it.
 
@@ -12,7 +12,8 @@ Close anything else that has the bus open first — only one program can hold it
 python -m autosort.hardware.bus --port /dev/ttyUSB0 scan
 ```
 
-Expect four ids: bucket 7, ramp rotate 8, ramp lower 9, tray 10. If one is
+Expect three ids: bucket 7, ramp rotate 8, ramp lower 9. The tray is not on the
+bus: its motor is switched by a Kasa smart plug (`tray.driver: kasa`). If an id is
 missing, check its daisy-chain connector before anything else.
 
 ## 2. Read a position
@@ -73,18 +74,32 @@ there.
 This only sets how long the cycle waits for the move, so being 20% out costs
 throughput, not correctness.
 
-**`tray.vibrate_s`.** Drop a dose and watch. Long enough that pieces separate,
-short enough that they do not walk off the tray. `nudge_s` is the shorter shake
-used after a failed pick.
+**The tray's pulses.** The knob on the motor's adapter sets how hard it shakes
+(start about 40%); `config.yaml` only sets the rhythm. Bench it without the rest
+of the machine:
 
-**`arm.poses`.** Teleoperate the arm into each pose and read the joint angles off
-the follower. `home` is clear of everything, `tray_hover` is above the tray with
-the gripper open, `ramp_place` is over the ramp at the height where the piece is
-released.
+```bash
+kasa discover                                       # the plug's address -> tray.kasa_host
+python -m autosort.hardware.shaker pulse 3          # config timings
+python -m autosort.hardware.shaker pulse 3 --on 0.5 --off 1.0
+python -m autosort.hardware.shaker off              # if a crash ever leaves it running
+```
 
-**`arm.ik`.** Measure the arm with a ruler: shoulder pivot to elbow, elbow to
-wrist pivot, wrist pivot to gripper tip, and the shoulder pivot's height above the
-tray. These only have to be right to a millimetre or two.
+Drop a dose of your lightest parts (nylon spacers) and watch. Raise
+`pulse_on_s` or `dose_pulses` until a pile spreads into separate pieces; lower
+them, or lengthen `pulse_off_s`, if anything jumps the wall. Keep `pulse_on_s` at
+0.3 s or more, because the plug's Wi-Fi lag is a good part of anything shorter.
+Each pulse is one click of the plug's relay, so a few per dose is fine, but do not
+set it to pulse continuously.
+
+**`arm.poses`.** `python scripts/calibrate_ik.py --poses` frees the joints, you
+pose the arm, it prints each pose in the right units. `home` is clear of
+everything, `tray_hover` is above the tray with the gripper open, `ramp_place` is
+over the ramp at the height where the piece is released.
+
+**`arm.ik`.** Measure `link_1`, `link_2` and `tool_len` with a ruler, pivot
+centre to pivot centre. Everything else in `arm.ik` is fitted on the machine by
+`scripts/calibrate_ik.py` (section 4).
 
 ## 4. The camera
 
@@ -101,15 +116,45 @@ locked. Focusing an M12 lens moves it relative to the sensor, which changes the
 magnification as well as the sharpness, so refocusing silently invalidates the
 scale.
 
-**`camera.homography`** maps tray pixels to millimetres in the arm's own frame.
-Put four markers on the tray, measure each from the arm base, and run:
+**The tray marks.** Both the camera and the arm are calibrated against one 3x3
+grid of marks on the tray floor, 50 mm apart around `tray.center_mm`. Put masking
+tape on the floor and mark the nine points with a fine pen, measured from the
+arm's pan axis (+x straight out, +y to the left). Because both calibrations use
+the same marks, a millimetre of ruler error moves the camera's idea of a point and
+the arm's idea of it together, so it cancels instead of adding up.
+
+**`camera.homography`** maps tray pixels to millimetres in the arm's frame:
 
 ```bash
 python scripts/calibrate_homography.py
 ```
 
-Paste the matrix it prints, then set `homography_calibrated: true`. Until that
-flag is set, a hardware run refuses to start.
+Click the nine marks in the order printed. It fits all nine and prints a residual
+for each; one mark far off the rest is a mis-click or a mis-measured mark. Paste
+the matrix, then set `homography_calibrated: true`. Until that flag is set, a
+hardware run refuses to start.
+
+**`arm.ik`** — teaching the arm the tray:
+
+```bash
+python scripts/calibrate_ik.py --verify
+```
+
+The joints go limp and the gripper shuts. Put the jaw tips on each mark, gripper
+about vertical, press ENTER; then turn the wrist as asked so it learns the roll.
+It fits each joint's sign and offset plus where the shoulder really is, prints the
+miss at every mark, writes `arm.ik` into `config.yaml` and sets
+`arm.ik.calibrated: true`. Aim for under 2 mm rms. `--verify` then hovers the
+gripper over each mark so you can see it. The taught points are saved in `data/`,
+and `--from <file>` refits them without the arm.
+
+Redo it whenever the tray, the arm, or the arm's lerobot calibration changes. The
+weight of a dose should not need it. The springs sink about 4 mm under the motor
+and plate, so a 50 to 100 g dose should add roughly half a millimetre (an
+estimate: check it by laying 100 g on the plate and measuring with a ruler), and
+`grasp_z` sits 1.5 mm below the floor so the sprung plate takes up the
+difference. Calibrate with any ballast weights already fitted, since those do move
+the plate.
 
 **`camera.tray_roi` / `camera.ramp_roi`** are fractions of the frame,
 `[x0, y0, x1, y1]`. Run `scripts/preview_classify.py` and adjust until each region
