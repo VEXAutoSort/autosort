@@ -166,9 +166,13 @@ shake a real run does when the arm misses or pieces are stacked, `d` fires the
 dose shake, and `+ - ] [ n` change the timings for that session. Stack a few
 pieces, tap, and see whether they come apart without jumping the wall.
 
+The first run asks for the Kasa app login and which plug is the tray's. It keeps
+the plug's MAC address and a hash of the login in `~/.config/autosort/shaker.json`
+on that computer, and `run.py` uses the same file, so do this once before a real run.
+
 | | value |
 |---|---|
-| `tray.kasa_host` — from `kasa discover` | |
+| plug logged in on this computer — `python scripts/tray_tap.py --login` | |
 | `tray.pulse_on_s` / `pulse_off_s` / `dose_pulses` — pile spreads, nothing jumps the wall | |
 
 For `lowered_deg`, use your **lightest** part. The heavy ones slide at any tilt;

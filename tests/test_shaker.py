@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
-import types
 
 import pytest
 
@@ -36,7 +34,7 @@ class FakePlug:
 
 
 @pytest.fixture
-def plug(monkeypatch):
+def plug(monkeypatch, fake_kasa):
     """Stand in for python-kasa so no plug or network is needed."""
     fake = FakePlug()
 
@@ -45,7 +43,7 @@ def plug(monkeypatch):
         async def discover_single(host, **kwargs):
             return fake
 
-    monkeypatch.setitem(sys.modules, "kasa", types.SimpleNamespace(Discover=Discover))
+    fake_kasa.Discover = Discover
     monkeypatch.setattr(asyncio, "sleep", _no_sleep)
     return fake
 

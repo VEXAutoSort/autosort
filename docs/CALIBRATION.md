@@ -79,7 +79,7 @@ throughput, not correctness.
 of the machine:
 
 ```bash
-kasa discover                                       # the plug's address -> tray.kasa_host
+python scripts/tray_tap.py --login                  # once per computer: finds the plug, remembers it
 python -m autosort.hardware.shaker pulse 3          # config timings
 python -m autosort.hardware.shaker pulse 3 --on 0.5 --off 1.0
 python -m autosort.hardware.shaker off              # if a crash ever leaves it running

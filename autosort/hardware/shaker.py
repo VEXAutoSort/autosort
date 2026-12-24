@@ -27,20 +27,29 @@ import logging
 import os
 import time
 
+from . import kasa_login
+from .kasa_login import LoginNeeded, ShakerError
+
 log = logging.getLogger("autosort.hardware")
 
 # The plug answers a switch command in tens to a couple of hundred milliseconds
 # over Wi-Fi, so an "on" much shorter than this is mostly latency.
 MIN_PULSE_S = 0.3
+# Worst case for finding the plug again after the router moved it: the old address
+# times out, a network search, then the new address.
+CONNECT_EXTRA_S = 12.0
 
 
 class KasaShaker:
     """The vibration motor's adapter on a Kasa smart plug.
 
     One connection is opened at start and reused for every pulse, because
-    connecting costs about as long as a pulse. Credentials are only needed for
-    plugs on newer firmware; they come from the KASA_USERNAME and KASA_PASSWORD
-    environment variables so they never land in config.yaml or git.
+    connecting costs about as long as a pulse. Which plug, and its login, come
+    from the one-time login (kasa_login.py). Without one, `host` is tried with the
+    KASA_USERNAME and KASA_PASSWORD environment variables, if set.
+
+    Anything that stops the plug being used raises ShakerError, whose message says
+    what to do.
     """
 
     def __init__(self, host: str, timeout_s: float = 3.0):
@@ -53,8 +62,15 @@ class KasaShaker:
     def open(self) -> None:
         if self._loop is None:
             self._loop = asyncio.new_event_loop()
-        self._dev = self._run(self._connect())
-        self._run(self._dev.turn_off())
+        try:
+            self._dev = self._run(self._connect(), extra_s=CONNECT_EXTRA_S)
+            self._run(self._dev.turn_off())
+        except BaseException:
+            # this program has switched nothing on yet, so there is nothing to undo
+            self._drop()
+            self._loop.close()
+            self._loop = None
+            raise
         log.info("shaker plug at %s connected, off", self.host)
 
     def close(self) -> None:
@@ -63,12 +79,7 @@ class KasaShaker:
         try:
             self.off()
         finally:
-            if self._dev is not None:
-                try:
-                    self._run(self._dev.disconnect())
-                except Exception as exc:
-                    log.warning("shaker disconnect: %s", exc)
-            self._dev = None
+            self._drop()
             self._loop.close()
             self._loop = None
 
@@ -94,8 +105,18 @@ class KasaShaker:
             self._run(self._dev.turn_off())
         except Exception as first:
             log.warning("shaker off failed (%s), reconnecting", first)
-            self._dev = self._run(self._connect())
+            self._drop()
+            self._dev = self._run(self._connect(), extra_s=CONNECT_EXTRA_S)
             self._run(self._dev.turn_off())
+
+    def _drop(self) -> None:
+        """Close the connection, if there is one, without minding how it goes."""
+        dev, self._dev = self._dev, None
+        if dev is not None:
+            try:
+                self._run(dev.disconnect())
+            except Exception as exc:
+                log.warning("shaker disconnect: %s", exc)
 
     async def _pulses(self, n: int, on_s: float, off_s: float) -> None:
         try:
@@ -114,18 +135,31 @@ class KasaShaker:
                 raise
 
     async def _connect(self):
-        from kasa import Discover
+        saved = kasa_login.load()
+        if saved is not None:
+            return await kasa_login.connect_saved(saved, self.timeout_s)
 
-        dev = await Discover.discover_single(
-            self.host,
-            username=os.environ.get("KASA_USERNAME") or None,
-            password=os.environ.get("KASA_PASSWORD") or None,
-            timeout=int(max(1, self.timeout_s)),
-        )
-        if dev is None:
-            raise RuntimeError(f"no Kasa plug answered at {self.host} — `kasa discover` finds it")
-        await dev.update()
-        return dev
+        from kasa import AuthenticationError, Discover, KasaException
+
+        dev = None
+        try:
+            dev = await Discover.discover_single(
+                self.host,
+                username=os.environ.get("KASA_USERNAME") or None,
+                password=os.environ.get("KASA_PASSWORD") or None,
+                timeout=int(max(1, self.timeout_s)),
+                discovery_timeout=int(max(1, self.timeout_s)),
+            )
+            if dev is not None:
+                await dev.update()
+                return dev
+        except (KasaException, OSError) as exc:
+            if dev is not None:
+                await dev.disconnect()
+            if isinstance(exc, AuthenticationError):
+                raise LoginNeeded(f"The plug at {self.host} needs your Kasa login. Log in once: "
+                                  "python scripts/tray_tap.py --login") from exc
+        raise await kasa_login.explain_missing(self.host)
 
     def _run(self, coro, extra_s: float = 0.0):
         assert self._loop is not None
@@ -198,7 +232,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
     cfg = Config.load(args.config)
     shaker = KasaShaker(args.host or cfg.tray.kasa_host)
-    shaker.open()
+    try:
+        shaker.open()
+    except ShakerError as exc:
+        raise SystemExit(str(exc)) from exc
     try:
         if args.command == "pulse":
             on_s = args.on if args.on is not None else cfg.tray.pulse_on_s
