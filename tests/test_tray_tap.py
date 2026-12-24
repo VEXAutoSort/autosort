@@ -71,10 +71,10 @@ def test_enter_is_the_stuck_pick_shake(tray):
     assert state["stuck"] == 1
 
 
-def test_d_is_the_dose_shake(tray):
+def test_d_no_longer_shakes(tray):
     t, plug, state = tray
-    tray_tap.handle("d", t, state)
-    assert plug.log.count("on") == t.cfg.dose_pulses
+    assert tray_tap.handle("d", t, state)
+    assert "on" not in plug.log
     assert plug.on is False
 
 
@@ -83,7 +83,7 @@ def test_timing_keys_change_this_session_and_respect_the_floor(tray):
     on0, off0 = t.cfg.pulse_on_s, t.cfg.pulse_off_s
     tray_tap.handle("+", t, state)
     tray_tap.handle("]", t, state)
-    assert t.cfg.pulse_on_s == pytest.approx(on0 + 0.1)
+    assert t.cfg.pulse_on_s == pytest.approx(on0 + tray_tap.ON_STEP_S)
     assert t.cfg.pulse_off_s == pytest.approx(off0 + 0.1)
     for _ in range(20):
         tray_tap.handle("-", t, state)

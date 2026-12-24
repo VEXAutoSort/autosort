@@ -104,3 +104,15 @@ def test_report_arithmetic():
 
     assert report.seconds > 0
     assert report.per_hour == pytest.approx(3600 * report.sorted_pieces / report.seconds)
+
+
+def test_dropping_a_dose_does_not_shake_the_tray():
+    """Only a stuck pick shakes it: with every pick working, the tray never moves."""
+    cfg = Config.load()
+    _world, parts = build(cfg, pieces=18, fast=True)
+    shakes = []
+    parts["tray"].nudge = lambda: shakes.append(1)
+    parts["arm"].PICK_SUCCESS = 1.0
+    report = run(Machine(cfg, **parts))
+    assert report.doses >= 2 and report.sorted_pieces == 18
+    assert shakes == []

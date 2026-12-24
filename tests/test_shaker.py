@@ -60,17 +60,12 @@ def test_opening_switches_the_motor_off(plug):
     shaker.close()
 
 
-def test_a_dose_is_n_pulses_and_ends_off(plug):
+def test_a_nudge_is_n_pulses_and_ends_off(plug):
     cfg = Config.load().tray
     tray = Tray(cfg, KasaShaker("10.0.0.2"))
     tray.home()
     plug.log.clear()
 
-    tray.vibrate()
-    assert plug.log.count("on") == cfg.dose_pulses
-    assert plug.on is False
-
-    plug.log.clear()
     tray.nudge()
     assert plug.log.count("on") == cfg.nudge_pulses
     assert plug.on is False

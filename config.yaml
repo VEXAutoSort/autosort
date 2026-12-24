@@ -36,9 +36,8 @@ tray:
   driver: kasa                 # kasa (as built) | servo (a bus servo swung a few degrees)
   kasa_host: 192.168.1.32      # only used until `python scripts/tray_tap.py --login` has been
                                # run; after that the plug is found by itself, even if it moves
-  pulse_on_s: 0.6              # one burst. Under ~0.3 s the plug's Wi-Fi lag eats it
+  pulse_on_s: 0.5              # one burst; tune it with scripts/tray_tap.py. 0.1 is the least
   pulse_off_s: 0.8             # long enough for the motor to coast down and parts to land
-  dose_pulses: 3               # after a dose drops in
   nudge_pulses: 1              # after a failed pick, or when nothing is clear to grab
   settle_s: 0.6                # after the last pulse, before the camera looks
   # Where the tray is, in the arm's frame (mm, +x out from the base, +y left).

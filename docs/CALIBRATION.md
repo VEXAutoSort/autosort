@@ -85,12 +85,12 @@ python -m autosort.hardware.shaker pulse 3 --on 0.5 --off 1.0
 python -m autosort.hardware.shaker off              # if a crash ever leaves it running
 ```
 
-Drop a dose of your lightest parts (nylon spacers) and watch. Raise
-`pulse_on_s` or `dose_pulses` until a pile spreads into separate pieces; lower
-them, or lengthen `pulse_off_s`, if anything jumps the wall. Keep `pulse_on_s` at
-0.3 s or more, because the plug's Wi-Fi lag is a good part of anything shorter.
-Each pulse is one click of the plug's relay, so a few per dose is fine, but do not
-set it to pulse continuously.
+The tray shakes only when nothing is clear to grab or a pick failed, not when a
+dose drops in. Stack a few of your lightest parts (nylon spacers) and tap Enter in
+`tray_tap.py`. Raise `pulse_on_s` or `nudge_pulses` until a pile comes apart; lower
+them if anything jumps the wall. The plug switches in well under 0.1 s, but the
+motor needs a moment to spin up, so if a short pulse does nothing, lengthen it.
+Each pulse is one click of the plug's relay, so do not set it to pulse continuously.
 
 **`arm.poses`.** `python scripts/calibrate_ik.py --poses` frees the joints, you
 pose the arm, it prints each pose in the right units. `home` is clear of

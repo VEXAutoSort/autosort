@@ -31,8 +31,8 @@ class Bucket:
 
 
 class Tray:
-    """The vibrating tray. Pulses its shaker to spread a dropped dose into separate
-    pieces, and again, shorter, to reshuffle after a failed pick.
+    """The vibrating tray. Shakes only to free a pick: when nothing is clear to grab,
+    or the arm missed. A dose dropping in does not shake it.
 
     The shaker is a smart-plug motor or a servo (see shaker.py); the tray only
     decides how many pulses. `settle_s` after the last pulse lets the motor coast
@@ -46,14 +46,11 @@ class Tray:
     def home(self) -> None:
         self.shaker.open()
 
-    def vibrate(self, pulses: int | None = None) -> None:
-        n = self.cfg.dose_pulses if pulses is None else pulses
-        log.info("tray: %d pulse(s) of %.1fs", n, self.cfg.pulse_on_s)
-        self.shaker.pulses(n, self.cfg.pulse_on_s, self.cfg.pulse_off_s)
-
     def nudge(self) -> None:
-        """A short shake to reshuffle the pile after a failed pick."""
-        self.vibrate(self.cfg.nudge_pulses)
+        """A short shake to reshuffle the pieces."""
+        n = self.cfg.nudge_pulses
+        log.info("tray: %d pulse(s) of %.2fs", n, self.cfg.pulse_on_s)
+        self.shaker.pulses(n, self.cfg.pulse_on_s, self.cfg.pulse_off_s)
 
     def settle(self) -> None:
         time.sleep(self.cfg.settle_s)

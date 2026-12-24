@@ -69,7 +69,6 @@ def main() -> None:
         results["bucket.open_s"] = timed("tip and close", bucket.release_dose, args.repeats)
 
         print("tray")
-        results["tray dose shake"] = timed("dose pulses", tray.vibrate, args.repeats)
         results["tray nudge"] = timed("nudge pulse", tray.nudge, args.repeats)
 
         print("ramp")

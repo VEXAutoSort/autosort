@@ -102,7 +102,7 @@ def run(machine: Machine) -> Report:
                 log.warning("%d picks failed in a row, stopping", failures)
                 break
 
-            # 1. Restock. Dosing shakes the tray, so the ramp must be done first
+            # 1. Restock. A dose landing jolts the table, so the ramp must be done first
             #    or the piece on it walks off.
             if _tray_count(machine) == 0:
                 pending = _await(pending, report)
@@ -111,7 +111,6 @@ def run(machine: Machine) -> Report:
                     break
                 machine.bucket.release_dose()
                 report.doses += 1
-                machine.tray.vibrate()
                 machine.tray.settle()
                 empty_doses = empty_doses + 1 if _tray_count(machine) == 0 else 0
                 continue

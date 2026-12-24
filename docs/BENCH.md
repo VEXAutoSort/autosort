@@ -162,8 +162,8 @@ The tray: `python -m autosort.hardware.shaker pulse 3` with a dose of nylon
 spacers on it. Knob at about 40%.
 
 To tune it by hand, `python scripts/tray_tap.py`: Enter fires the stuck-pick
-shake a real run does when the arm misses or pieces are stacked, `d` fires the
-dose shake, and `+ - ] [ n` change the timings for that session. Stack a few
+shake a real run does when the arm misses or pieces are stacked, and
+`+ - ] [ n` change the timings for that session. Stack a few
 pieces, tap, and see whether they come apart without jumping the wall.
 
 The first run asks for the Kasa app login and which plug is the tray's. It keeps
@@ -173,7 +173,7 @@ on that computer, and `run.py` uses the same file, so do this once before a real
 | | value |
 |---|---|
 | plug logged in on this computer — `python scripts/tray_tap.py --login` | |
-| `tray.pulse_on_s` / `pulse_off_s` / `dose_pulses` — pile spreads, nothing jumps the wall | |
+| `tray.pulse_on_s` / `pulse_off_s` / `nudge_pulses` — pile spreads, nothing jumps the wall | |
 
 For `lowered_deg`, use your **lightest** part. The heavy ones slide at any tilt;
 a nylon spacer is what decides this number.
@@ -211,7 +211,7 @@ Clear the tray and the ramp first; the arm moves with an empty gripper.
 | | value |
 |---|---|
 | `bucket.open_s` | |
-| tray dose / nudge pulses | |
+| tray nudge pulse | |
 | `ramp.deg_per_s` | |
 | `arm.timing.move_s` / `grip_s` | |
 | implied seconds per piece | |
@@ -232,7 +232,7 @@ python run.py -n 5
 Watch all five. What to look for, in order of what usually goes wrong:
 
 - gripper arrives **centred** on the piece — if not, the homography is off
-- gripper closes on **one** piece, not two — if not, raise `tray.dose_pulses`
+- gripper closes on **one** piece, not two — if not, raise `tray.nudge_pulses`
 - nothing leaves the tray while it shakes — if it does, lower the knob or
   lengthen `tray.pulse_off_s`
 - piece sits still on the ramp while the camera reads it — if not, `ramp.level_deg`

@@ -6,9 +6,7 @@ config.yaml timings, so what you see on the tray is what the sorter will do:
     Enter / space   the stuck-pick shake: the arm missed, or pieces are stacked
                     and nothing is clear to grab. tray.nudge() + settle
                     (tray.nudge_pulses x tray.pulse_on_s).
-    d               the shake after a dose drops in: tray.vibrate() + settle
-                    (tray.dose_pulses pulses).
-    + / -           pulse on-time up / down 0.1 s (not below 0.3 s)
+    + / -           pulse on-time up / down 0.05 s (not below 0.1 s)
     ] / [           pause between pulses up / down 0.1 s
     n               one more / fewer pulse per stuck-pick shake (cycles 1-3)
     o               motor off now
@@ -42,12 +40,13 @@ from autosort.hardware import kasa_login  # noqa: E402
 from autosort.hardware.kasa_login import LoginNeeded, ShakerError  # noqa: E402
 from autosort.hardware.shaker import MIN_PULSE_S, KasaShaker  # noqa: E402
 
-STEP_S = 0.1
+ON_STEP_S = 0.05
+OFF_STEP_S = 0.1
 
 
 def settings(cfg) -> str:
-    return (f"pulse_on_s: {cfg.pulse_on_s:.1f}   pulse_off_s: {cfg.pulse_off_s:.1f}   "
-            f"nudge_pulses: {cfg.nudge_pulses}   dose_pulses: {cfg.dose_pulses}")
+    return (f"pulse_on_s: {cfg.pulse_on_s:.2f}   pulse_off_s: {cfg.pulse_off_s:.1f}   "
+            f"nudge_pulses: {cfg.nudge_pulses}")
 
 
 def handle(key: str, tray: Tray, state: dict) -> bool:
@@ -59,26 +58,20 @@ def handle(key: str, tray: Tray, state: dict) -> bool:
     if key in ("\r", "\n", " "):
         state["stuck"] += 1
         print(f"stuck-pick shake #{state['stuck']}: "
-              f"{cfg.nudge_pulses} x {cfg.pulse_on_s:.1f}s")
+              f"{cfg.nudge_pulses} x {cfg.pulse_on_s:.2f}s")
         tray.nudge()
         tray.settle()
         if state["stuck"] == state["give_up_after"]:
             print(f"  (a real run gives up after {state['give_up_after']} failed picks in a row)")
-    elif key == "d":
-        print(f"dose shake: {cfg.dose_pulses} x {cfg.pulse_on_s:.1f}s, "
-              f"{cfg.pulse_off_s:.1f}s apart")
-        tray.vibrate()
-        tray.settle()
-        state["stuck"] = 0
     elif key in "+=-_][n":
         if key in "+=":
-            cfg = replace(cfg, pulse_on_s=round(cfg.pulse_on_s + STEP_S, 2))
+            cfg = replace(cfg, pulse_on_s=round(cfg.pulse_on_s + ON_STEP_S, 2))
         elif key in "-_":
-            cfg = replace(cfg, pulse_on_s=round(max(MIN_PULSE_S, cfg.pulse_on_s - STEP_S), 2))
+            cfg = replace(cfg, pulse_on_s=round(max(MIN_PULSE_S, cfg.pulse_on_s - ON_STEP_S), 2))
         elif key == "]":
-            cfg = replace(cfg, pulse_off_s=round(cfg.pulse_off_s + STEP_S, 2))
+            cfg = replace(cfg, pulse_off_s=round(cfg.pulse_off_s + OFF_STEP_S, 2))
         elif key == "[":
-            cfg = replace(cfg, pulse_off_s=round(max(STEP_S, cfg.pulse_off_s - STEP_S), 2))
+            cfg = replace(cfg, pulse_off_s=round(max(OFF_STEP_S, cfg.pulse_off_s - OFF_STEP_S), 2))
         else:
             cfg = replace(cfg, nudge_pulses=cfg.nudge_pulses % 3 + 1)
         tray.cfg = cfg

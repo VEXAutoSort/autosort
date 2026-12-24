@@ -32,9 +32,10 @@ from .kasa_login import LoginNeeded, ShakerError
 
 log = logging.getLogger("autosort.hardware")
 
-# The plug answers a switch command in tens to a couple of hundred milliseconds
-# over Wi-Fi, so an "on" much shorter than this is mostly latency.
-MIN_PULSE_S = 0.3
+# The plug answers in about 15 ms, 56 ms at worst (40 queries, bench PC, Dec 24), so
+# Wi-Fi is not the limit. Below this, whether the 12 V adapter has even started the
+# motor is the question, and only watching the tray answers it.
+MIN_PULSE_S = 0.1
 # Worst case for finding the plug again after the router moved it: the old address
 # times out, a network search, then the new address.
 CONNECT_EXTRA_S = 12.0

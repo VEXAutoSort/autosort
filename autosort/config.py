@@ -36,9 +36,8 @@ class TrayCfg:
     settle_s: float
     driver: str = "kasa"               # kasa: smart-plug motor (as built) | servo
     kasa_host: str = ""
-    pulse_on_s: float = 0.6
+    pulse_on_s: float = 0.5
     pulse_off_s: float = 0.8
-    dose_pulses: int = 3
     nudge_pulses: int = 1
     center_mm: list[float] = field(default_factory=lambda: [205.0, 0.0])
     floor_mm: float = 138.0            # flat floor, inside the cove
@@ -162,12 +161,12 @@ class Config:
             raise ValueError(f"tray.driver must be kasa or servo, not {self.tray.driver!r}")
         if self.tray.driver == "kasa" and not self.tray.kasa_host:
             raise ValueError("tray.kasa_host is empty — `kasa discover` prints the plug's address")
-        if self.tray.driver == "kasa" and self.tray.pulse_on_s < 0.3:
+        if self.tray.driver == "kasa" and self.tray.pulse_on_s < 0.1:
             raise ValueError(
                 f"tray.pulse_on_s {self.tray.pulse_on_s}s is shorter than the smart plug "
-                "can switch reliably; use 0.3 s or more")
-        if self.tray.dose_pulses < 1 or self.tray.nudge_pulses < 1:
-            raise ValueError("tray.dose_pulses and tray.nudge_pulses must be at least 1")
+                "can switch reliably; use 0.1 s or more")
+        if self.tray.nudge_pulses < 1:
+            raise ValueError("tray.nudge_pulses must be at least 1")
 
         for key in ("grasp_z", "approach_clearance"):
             if key not in self.arm.ik:

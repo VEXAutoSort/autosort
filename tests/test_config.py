@@ -100,7 +100,7 @@ def test_the_kasa_tray_needs_an_address():
 
 def test_a_pulse_too_short_for_the_plug_is_rejected():
     cfg = Config.load()
-    cfg.tray.pulse_on_s = 0.1
+    cfg.tray.pulse_on_s = 0.05
     with pytest.raises(ValueError, match="pulse_on_s"):
         cfg.validate()
 
