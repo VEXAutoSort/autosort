@@ -82,6 +82,7 @@ arm:
     # where the shoulder really is, so these two start as rough guesses.
     base_height: 120.0         # shoulder pivot above the tray floor
     shoulder_x: 0.0            # shoulder pivot ahead of the pan axis
+    side_tilt: 0.0             # how the shimmed tray leans against the arm, mm per mm
     signs:   {shoulder_pan: 1, shoulder_lift: 1, elbow_flex: 1, wrist_flex: 1, wrist_roll: 1}
     offsets: {shoulder_pan: 0, shoulder_lift: 0, elbow_flex: 0, wrist_flex: 0, wrist_roll: 0}
     calibrated: false          # a real run refuses to start until the fit has been done

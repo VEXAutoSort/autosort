@@ -112,6 +112,49 @@ def test_the_fitted_arm_hits_the_whole_tray():
     assert worst < 3.0, f"worst miss {worst:.1f} mm"
 
 
+@pytest.mark.parametrize("signs", [(1, 1, 1, 1), (-1, -1, 1, -1), (1, -1, -1, -1), (-1, 1, -1, 1)])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_the_fit_never_comes_out_upside_down(signs, seed):
+    """All the marks are on the floor, so an arm mirrored below the tray fits them
+    just as well. Taking that one drives the gripper down when asked to lift."""
+    truth = a_real_arm()
+    truth.signs.update(zip(("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"), signs))
+    model = fit(taught_samples(truth, seed), ArmModel()).model
+    assert model.base_height > 0
+    lifted = model.ik(150, 0, 50)
+    assert math.dist(truth.fk(lifted), (150, 0, 50)) < 5.0
+    # and it is a pose the servos can go to, not the same one a whole turn away
+    for joint, deg in truth.ik(150, 0, 50).items():
+        if joint != "wrist_roll":
+            assert lifted[joint] == pytest.approx(deg, abs=10.0), joint
+
+
+@pytest.mark.parametrize("deg_x, deg_y", [(0, 2), (0, -3), (2, 0), (-2, 2)])
+def test_a_shimmed_tray_that_leans_against_the_arm(deg_x, deg_y):
+    """The tray gets shimmed level on a table that sags, so it is not parallel to
+    the arm. The fit has to learn that, or one side is grabbed too high."""
+    truth = a_real_arm()
+    sx, sy = math.tan(math.radians(deg_x)), math.tan(math.radians(deg_y))
+
+    def floor(x, y):
+        return sx * (x - 150) + sy * y
+
+    rng = random.Random(4)
+    samples = []
+    for dx in (-50, 0, 50):
+        for dy in (-50, 0, 50):
+            g = truth.ik_geometric(150 + dx, dy, floor(150 + dx, dy),
+                                   pitch_deg=-90 + rng.uniform(-12, 12))
+            servo = {k: v + rng.gauss(0, 0.2) for k, v in truth.to_servo(g).items()}
+            samples.append((servo, (150.0 + dx, float(dy), 0.0)))
+
+    model = fit(samples, ArmModel()).model
+    for dx in (-60, 0, 60):
+        for dy in (-60, 0, 60):
+            x, y, z = truth.fk(model.ik(150 + dx, dy, -1.5))
+            assert abs(z - floor(x, y) + 1.5) < 2.0
+
+
 def test_the_fit_needs_enough_points():
     with pytest.raises(ValueError):
         fit(taught_samples(a_real_arm())[:3], ArmModel())

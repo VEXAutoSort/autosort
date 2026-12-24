@@ -51,6 +51,11 @@ class ArmModel:
     tool_len: float = 105.0        # wrist pivot to gripper tip (jaws closed), mm
     base_height: float = 120.0     # shoulder pivot above the tray floor, mm
     shoulder_x: float = 0.0        # shoulder pivot ahead of the pan axis, mm
+    # Rise of the tray floor per mm of +y, seen from the arm. The tray is shimmed
+    # level on a table that sags, so the two are not quite parallel. Every z here is
+    # height above the floor, so only fk and ik need to know. A tilt along x needs no
+    # number of its own: the shoulder_lift offset takes it up.
+    side_tilt: float = 0.0
     # Tool angles to try, steepest first. Straight down (-90) is the clean grasp;
     # tilting up to 20 degrees adds about 35 mm of reach for the far corners.
     pitches: tuple[float, ...] = (-90.0, -80.0, -70.0)
@@ -60,7 +65,7 @@ class ArmModel:
     @staticmethod
     def from_cfg(ik: dict) -> "ArmModel":
         m = ArmModel()
-        for name in ("link_1", "link_2", "tool_len", "base_height", "shoulder_x"):
+        for name in ("link_1", "link_2", "tool_len", "base_height", "shoulder_x", "side_tilt"):
             if name in ik:
                 setattr(m, name, float(ik[name]))
         if "pitches" in ik:
@@ -88,7 +93,8 @@ class ArmModel:
              + self.tool_len * math.cos(a123))
         z = (self.base_height + self.link_1 * math.sin(a1) + self.link_2 * math.sin(a12)
              + self.tool_len * math.sin(a123))
-        return r * math.cos(pan), r * math.sin(pan), z
+        y = r * math.sin(pan)
+        return r * math.cos(pan), y, z - self.side_tilt * y
 
     def fk(self, servo: dict[str, float]) -> tuple[float, float, float]:
         """Gripper tip (x, y, z) in mm from servo readings in degrees."""
@@ -109,7 +115,7 @@ class ArmModel:
         pan = math.atan2(y, x)
         # back off from the tip along the tool to find the wrist pivot
         reach = math.hypot(x, y) - self.shoulder_x - self.tool_len * math.cos(pitch)
-        rise = z - self.base_height - self.tool_len * math.sin(pitch)
+        rise = z + self.side_tilt * y - self.base_height - self.tool_len * math.sin(pitch)
 
         dist = math.hypot(reach, rise)
         if dist > l1 + l2 - 1e-6 or dist < abs(l1 - l2) + 1e-6 or reach <= 0:
@@ -179,7 +185,8 @@ class FitResult:
 
 def fit(samples: list[tuple[dict[str, float], tuple[float, float, float]]],
         start: ArmModel) -> FitResult:
-    """Find the signs, offsets, base_height and shoulder_x that best explain samples.
+    """Find the signs, offsets, base_height, shoulder_x and side_tilt that best
+    explain samples.
 
     Each sample is (servo degrees read off the arm, where the tip really was in
     mm). Link lengths stay at what was measured with a ruler. Every combination of
@@ -189,27 +196,82 @@ def fit(samples: list[tuple[dict[str, float], tuple[float, float, float]]],
     import numpy as np
 
     if len(samples) < 4:
-        raise ValueError("need at least 4 taught points to fit 6 numbers")
+        raise ValueError("need at least 4 taught points to fit 7 numbers")
 
     best: FitResult | None = None
     for combo in itertools.product((1.0, -1.0), repeat=len(PLANAR)):
         signs = {**start.signs, **dict(zip(PLANAR, combo))}
         model = replace(start, signs=signs, offsets=dict(start.offsets))
         model.offsets.update(_seed_offsets(model, samples))
-        p0 = np.array([model.offsets[j] for j in PLANAR] + [model.base_height, model.shoulder_x])
+        p0 = np.array([model.offsets[j] for j in PLANAR] + [model.base_height, model.shoulder_x,
+                                                               model.side_tilt])
         p = _levenberg_marquardt(lambda q: _residual_vector(q, model, samples), p0)
-        fitted = _apply(p, model)
+        fitted = _settle_turns(_apply(p, model), samples)
+        if not _right_way_up(fitted, samples):
+            continue
         res = [math.dist(fitted.fk(servo), target) for servo, target in samples]
         result = FitResult(fitted, res)
         if best is None or result.rms_mm < best.rms_mm:
             best = result
-    assert best is not None
+    if best is None:
+        raise ValueError("no arrangement of joint signs puts the arm above the tray and "
+                         "reaching down to these marks; re-teach them")
     return best
+
+
+def _right_way_up(model: ArmModel, samples) -> bool:
+    """Whether this fit is an arm that stands above the tray and reaches down.
+
+    Every mark lies on the tray floor, so the arm's mirror image, hanging below
+    the tray and reaching up, explains the same readings exactly as well. So does
+    one facing backwards. Noise alone would pick between them, and the wrong one
+    drives the gripper into the tray when asked to lift. Only the real one agrees
+    with the IK the picks use: elbow up, reaching forward, tool pointing down.
+    """
+    if model.base_height <= 0:
+        return False
+    for servo, _ in samples:
+        g = model.to_geometric(servo)
+        pitch = g["shoulder_lift"] + g["elbow_flex"] + g["wrist_flex"]
+        if math.sin(math.radians(pitch)) >= 0:
+            return False
+        try:
+            back = model.ik(*model.fk(servo), 0.0, pitch)
+        except Unreachable:
+            return False
+        if any(abs(_wrap(back[j] - servo[j])) > 1.0 for j in PLANAR):
+            return False
+    return True
+
+
+def _settle_turns(model: ArmModel, samples) -> ArmModel:
+    """Shift offsets by whole turns so the IK's answers land where the servos read,
+    not 360 degrees away from it. The gripper ends up in the same place either way,
+    but a servo cannot go there."""
+    offsets = dict(model.offsets)
+    for j in PLANAR:
+        turns = []
+        for servo, _ in samples:
+            g = model.to_geometric(servo)
+            pitch = g["shoulder_lift"] + g["elbow_flex"] + g["wrist_flex"]
+            try:
+                back = model.ik(*model.fk(servo), 0.0, pitch)
+            except Unreachable:
+                continue
+            turns.append(round((servo[j] - back[j]) / 360.0))
+        if turns:
+            offsets[j] += 360.0 * sorted(turns)[len(turns) // 2]
+    return replace(model, offsets=offsets)
+
+
+def _wrap(deg: float) -> float:
+    return (deg + 180.0) % 360.0 - 180.0
 
 
 def _apply(p, model: ArmModel) -> ArmModel:
     offsets = {**model.offsets, **{j: float(v) for j, v in zip(PLANAR, p[:4])}}
-    return replace(model, offsets=offsets, base_height=float(p[4]), shoulder_x=float(p[5]))
+    return replace(model, offsets=offsets, base_height=float(p[4]), shoulder_x=float(p[5]),
+                   side_tilt=float(p[6]))
 
 
 def _residual_vector(p, model: ArmModel, samples):

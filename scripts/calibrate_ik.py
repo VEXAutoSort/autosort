@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
 import json
+import math
 import re
 import time
 
@@ -88,6 +89,8 @@ def report(result: FitResult, samples) -> None:
     print(f"\n  rms {result.rms_mm:.2f} mm, worst {result.worst_mm:.2f} mm")
     print(f"  shoulder pivot {m.base_height:.1f} mm above the tray floor, "
           f"{m.shoulder_x:.1f} mm ahead of the pan axis")
+    print(f"  tray leans {math.degrees(math.atan(m.side_tilt)):+.1f} deg side to side "
+          "against the arm (corrected for)")
     print("  signs   " + ", ".join(f"{j} {m.signs[j]:+.0f}" for j in JOINTS))
     print("  offsets " + ", ".join(f"{j} {m.offsets[j]:.2f}" for j in JOINTS))
 
@@ -104,6 +107,7 @@ def write_config(path: Path, model: ArmModel) -> None:
 
     sub(r"^(    base_height: *)[-+\d.]+", f"{model.base_height:.1f}")
     sub(r"^(    shoulder_x: *)[-+\d.]+", f"{model.shoulder_x:.1f}")
+    sub(r"^(    side_tilt: *)[-+\d.]+", f"{model.side_tilt:.5f}")
     sub(r"^(    signs: *)\{[^}\n]*\}", "{" + ", ".join(f"{j}: {model.signs[j]:.0f}" for j in JOINTS) + "}")
     sub(r"^(    offsets: *)\{[^}\n]*\}", "{" + ", ".join(f"{j}: {model.offsets[j]:.2f}" for j in JOINTS) + "}")
     sub(r"^(    calibrated: *)\w+", "true")
