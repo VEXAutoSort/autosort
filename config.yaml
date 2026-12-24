@@ -36,17 +36,19 @@ tray:
   driver: kasa                 # kasa (as built) | servo (a bus servo swung a few degrees)
   kasa_host: 192.168.1.32      # only used until `python scripts/tray_tap.py --login` has been
                                # run; after that the plug is found by itself, even if it moves
-  pulse_on_s: 0.5              # one burst; tune it with scripts/tray_tap.py. 0.1 is the least
+  pulse_on_s: 0.4              # one burst; tune it with scripts/tray_tap.py. 0.1 is the least
   pulse_off_s: 0.8             # long enough for the motor to coast down and parts to land
   nudge_pulses: 1              # after a failed pick, or when nothing is clear to grab
   settle_s: 0.6                # after the last pulse, before the camera looks
   # Where the tray is, in the arm's frame (mm, +x out from the base, +y left).
-  # Plate v12b: 154 mm wall to wall, 138 mm flat floor inside the 8 mm cove.
+  # floor_mm is the flat floor inside the 8 mm cove; inner_mm is the room the open
+  # jaws have. 144 is plate v13's opening (30 mm walls, 5 mm overhang). It is right
+  # for v12b too (154 wall to wall): further out, a jaw tip lands on the cove.
   # Mark the calibration points from center_mm; scripts/calibrate_homography.py
   # and scripts/calibrate_ik.py both use the same marks.
   center_mm: [150, 0]          # measure it; top-down reaches the whole floor out to ~140-165
   floor_mm: 138
-  inner_mm: 154
+  inner_mm: 144
   # servo driver only
   servo_id: 10
   shake_deg: 6.0
@@ -87,7 +89,7 @@ arm:
     # millimetre or two low just presses it down instead of jamming the jaws, and
     # that covers the plate sinking as the dose gets heavier.
     grasp_z: -1.5              # gripper tip at the grasp
-    approach_clearance: 50.0   # descend from here: clears the 24 mm wall
+    approach_clearance: 50.0   # descend from here: clears the wall (24 mm v12b, 30 mm v13)
     pitches: [-90, -80, -70]   # tool angles to try, straight down first; tilt reaches further
   timing:
     move_s: 2.8                # wait for one waypoint to be reached
@@ -119,7 +121,7 @@ camera:
   # scripts/calibrate_homography.py prints this, from the same tray marks that
   # scripts/calibrate_ik.py teaches the arm.
   homography: [[0, -0.31546, 254.1], [-0.31546, 0, 136.3], [0, 0, 1]]
-  homography_calibrated: false   # this matrix was for the old 272 mm tray; redo it for plate v12b
+  homography_calibrated: false   # this matrix was for the old 272 mm tray; redo it for the current plate
 
 # --- Classifier: measure the piece on the ramp, match the VEX part table. -----
 classifier:

@@ -36,12 +36,12 @@ class TrayCfg:
     settle_s: float
     driver: str = "kasa"               # kasa: smart-plug motor (as built) | servo
     kasa_host: str = ""
-    pulse_on_s: float = 0.5
+    pulse_on_s: float = 0.4
     pulse_off_s: float = 0.8
     nudge_pulses: int = 1
     center_mm: list[float] = field(default_factory=lambda: [205.0, 0.0])
     floor_mm: float = 138.0            # flat floor, inside the cove
-    inner_mm: float = 154.0            # wall to wall
+    inner_mm: float = 144.0            # room for the open jaws: inside the overhang
     servo_id: int = 10                 # servo driver only
     shake_deg: float = 6.0
     shake_hz: float = 12.0
@@ -171,9 +171,9 @@ class Config:
         for key in ("grasp_z", "approach_clearance"):
             if key not in self.arm.ik:
                 raise ValueError(f"arm.ik.{key} is required")
-        if self.arm.ik["grasp_z"] + self.arm.ik["approach_clearance"] < 30:
+        if self.arm.ik["grasp_z"] + self.arm.ik["approach_clearance"] < 35:
             raise ValueError("arm.ik.approach_clearance must lift the gripper above the "
-                             "tray wall (24 mm) before it moves sideways")
+                             "tray wall (up to 30 mm) before it moves sideways")
 
         ids = [self.bucket.servo_id, self.ramp.rotate_servo_id, self.ramp.lower_servo_id]
         if self.tray.driver == "servo":

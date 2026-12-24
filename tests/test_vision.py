@@ -238,6 +238,25 @@ def test_grasps_too_close_to_the_wall_are_refused():
     assert fits(150 + 60, 0, math.pi / 2)
 
 
+def test_the_overhang_narrows_the_room_for_the_jaws():
+    from autosort.config import Config
+    from autosort.vision.locate import GraspPose, grasp_fits_tray
+
+    cfg = Config.load()
+    tray, arm = cfg.tray, cfg.arm
+
+    def fits(dx, theta):
+        return grasp_fits_tray(GraspPose(tray.center_mm[0] + dx, tray.center_mm[1], theta, 6.0),
+                               tray.center_mm, tray.floor_mm, tray.inner_mm,
+                               arm.jaw_open_mm, arm.finger_mm)
+
+    # plate v13: the overhang ends 72 mm from the centre and an open jaw needs 23
+    assert fits(48, 0.0)
+    assert not fits(51, 0.0)
+    # at the very edge of the flat floor, jaws closing along the wall still fit
+    assert fits(68, math.pi / 2)
+
+
 def test_a_refused_piece_falls_through_to_the_next():
     bg = blank()
     frame = bg.copy()
