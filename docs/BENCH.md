@@ -161,6 +161,11 @@ python -m autosort.hardware.bus jog 9     # ramp lower
 The tray: `python -m autosort.hardware.shaker pulse 3` with a dose of nylon
 spacers on it. Knob at about 40%.
 
+To tune it by hand, `python scripts/tray_tap.py`: Enter fires the stuck-pick
+shake a real run does when the arm misses or pieces are stacked, `d` fires the
+dose shake, and `+ - ] [ n` change the timings for that session. Stack a few
+pieces, tap, and see whether they come apart without jumping the wall.
+
 | | value |
 |---|---|
 | `tray.kasa_host` — from `kasa discover` | |
