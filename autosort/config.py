@@ -88,6 +88,10 @@ class RampCfg:
     raise_s: float
     dwell_s: float
     bins: dict[str, float]
+    # The arm cannot reach the hub, so the chute is swung round to face it to
+    # be loaded and comes back here between pieces.
+    load_deg: float = 0.0
+    load_radius: float = 0.0
 
 
 @dataclass
