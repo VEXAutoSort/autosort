@@ -12,8 +12,9 @@ dependencies = [
 [project.optional-dependencies]
 # the real machine; everything above runs the simulator and the tests without these
 hardware = [
-    "lerobot[feetech]==0.5.2",   # SO-101 arm
-    "feetech-servo-sdk",         # the bucket / tray / ramp servo bus
+    "lerobot[feetech]>=0.4.4,<0.8",   # SO-101 arm; lerobot.robots.so_follower API
+    "feetech-servo-sdk",              # the bucket / ramp servo bus
+    "python-kasa>=0.10",              # the tray shaker's smart plug
 ]
 dev = ["pytest"]
 
@@ -26,6 +27,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["autosort", "autosort.hardware", "autosort.vision"]
+py-modules = ["run"]
 
 [tool.setuptools.package-data]
 "autosort.vision" = ["*.yaml"]

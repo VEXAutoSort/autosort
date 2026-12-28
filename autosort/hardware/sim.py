@@ -77,12 +77,14 @@ class SimTray:
         self.cfg, self.world = cfg, world
 
     def home(self) -> None: ...
+    def stop(self) -> None: ...
 
-    def vibrate(self, seconds: float | None = None) -> None:
-        self.world.wait(self.cfg.vibrate_s if seconds is None else seconds)
+    def vibrate(self, pulses: int | None = None) -> None:
+        n = self.cfg.dose_pulses if pulses is None else pulses
+        self.world.wait(n * self.cfg.pulse_on_s + (n - 1) * self.cfg.pulse_off_s)
 
     def nudge(self) -> None:
-        self.world.wait(self.cfg.nudge_s)
+        self.vibrate(self.cfg.nudge_pulses)
 
     def settle(self) -> None:
         self.world.wait(self.cfg.settle_s)

@@ -34,7 +34,7 @@ def build_machine(cfg: Config, simulated: bool, fast: bool) -> Machine:
 
     from autosort.hardware.arm import Arm
     from autosort.hardware.bus import Bus
-    from autosort.hardware.mechanisms import Bucket, Ramp, Tray
+    from autosort.hardware.mechanisms import Bucket, Ramp, Tray, make_shaker
     from autosort.vision.camera import Camera
     from autosort.vision.classify import Classifier
 
@@ -44,7 +44,7 @@ def build_machine(cfg: Config, simulated: bool, fast: bool) -> Machine:
         cfg,
         bus=bus,
         bucket=Bucket(cfg.bucket, bus),
-        tray=Tray(cfg.tray, bus),
+        tray=Tray(cfg.tray, make_shaker(cfg.tray, bus)),
         arm=Arm(cfg.arm),
         ramp=Ramp(cfg.ramp, bus),
         camera=camera,
